@@ -70,7 +70,9 @@ def _limits(s: dict) -> dict[str, int]:
 
 def settings_snapshot(s: dict) -> dict:
     """The settings in effect for this question (saved version + fixed parts), stored with the trace."""
-    return {**s, "embed_model": EMBED_MODEL, "reranker": None}
+    from arxiv_rag.rerank import MODEL_NAME
+
+    return {**s, "embed_model": EMBED_MODEL, "reranker": MODEL_NAME if s.get("reranker_enabled") else None}
 
 
 def _hit(p, rank: int) -> dict:
@@ -193,6 +195,52 @@ def search(state: RAGState) -> dict:
     return {"candidates": candidates, "timings": _timed(state, "search", start)}
 
 
+# --- 3 · Rerank -------------------------------------------------------------------
+
+
+def rerank(state: RAGState) -> dict:
+    """Re-score the top N fused candidates with Qwen3-Reranker; they move to the front in
+    rerank order, the rest keep their fused order behind them."""
+    start = time.perf_counter()
+    s = state["settings"]
+    cands = [{**c, "fused_rank": i} for i, c in enumerate(state["candidates"], start=1)]
+    if not s["reranker_enabled"] or not cands:
+        return {"candidates": cands, "timings": _timed(state, "rerank", start)}
+
+    from arxiv_rag.rerank import doc_text, get_reranker
+
+    head, tail = cands[: s["rerank_top_n"]], cands[s["rerank_top_n"] :]
+    # Chunk text comes straight from Qdrant (never stored in the state).
+    points = qdrant().retrieve(ALIAS, ids=[c["point_id"] for c in head], with_payload=["text"])
+    text_by_id = {str(p.id): p.payload.get("text", "") for p in points}
+    docs = [doc_text({**c, "text": text_by_id.get(c["point_id"], "")}) for c in head]
+    reranker = get_reranker(s["reranker_device"])
+    scores = reranker.score(state.get("standalone_query") or state["question"], docs)
+    for c, sc in zip(head, scores):
+        c["rerank_score"] = round(sc, 4)
+    head.sort(key=lambda c: -c["rerank_score"])
+    for i, c in enumerate(head, start=1):
+        c["rerank_rank"] = i
+    tracing.update(
+        state.get("trace_id"),
+        rerank=[
+            {
+                "rerank_rank": c["rerank_rank"],
+                "fused_rank": c["fused_rank"],
+                "moved": c["fused_rank"] - c["rerank_rank"],
+                "rerank_score": c["rerank_score"],
+                "chunk_id": c["chunk_id"],
+                "paper_id": c["paper_id"],
+                "chunk_type": c["chunk_type"],
+                "section": " > ".join(c["section_path"] or []),
+                "device": reranker.device,
+            }
+            for c in head
+        ],
+    )
+    return {"candidates": head + tail, "timings": _timed(state, "rerank", start)}
+
+
 # --- 4 · Build context ------------------------------------------------------------
 
 
@@ -208,7 +256,8 @@ def build_context(state: RAGState) -> dict:
     # usually what we want, so by default the cap is off then.
     names_paper = bool(state["hints"].get("named_papers") or state["hints"].get("arxiv_ids"))
     cap = None if (names_paper and s["cap_only_broad_questions"]) else s["max_chunks_per_paper"]
-    for fused_rank, c in enumerate(state["candidates"], start=1):  # best fused score first
+    for order, c in enumerate(state["candidates"], start=1):  # reranked (or fused) order, best first
+        fused_rank = c.get("fused_rank", order)
         reason = None
         if len(chosen) >= s["max_context_chunks"]:
             reason = f"context full ({s['max_context_chunks']} chunks)"
@@ -230,8 +279,9 @@ def build_context(state: RAGState) -> dict:
     tracing.update(
         state.get("trace_id"),
         context=[
-            {k: c.get(k) for k in ("n", "fused_rank", "point_id", "chunk_id", "paper_id", "chunk_type",
-                                   "section_path", "page", "token_count", "score", "ranks")}
+            {k: c.get(k) for k in ("n", "fused_rank", "rerank_rank", "rerank_score", "point_id", "chunk_id",
+                                   "paper_id", "chunk_type", "section_path", "page", "token_count", "score",
+                                   "ranks")}
             for c in context
         ],
         skipped=skipped[:50],
@@ -240,9 +290,15 @@ def build_context(state: RAGState) -> dict:
 
 
 def has_evidence(state: RAGState) -> str:
-    """The 'enough evidence?' gate. Baseline: any context at all. With a reranker this
-    becomes a score threshold."""
-    return "generate" if state["context"] else "no_results"
+    """The 'enough evidence?' gate: no context at all, or (with the reranker on) even the
+    best chunk scores below rerank_min_score -> reply "not in the papers" without the LLM."""
+    if not state["context"]:
+        return "no_results"
+    s = state["settings"]
+    best = max((c.get("rerank_score") for c in state["context"] if c.get("rerank_score") is not None), default=None)
+    if s["reranker_enabled"] and best is not None and best < s["rerank_min_score"]:
+        return "no_results"
+    return "generate"
 
 
 # --- 5 · Generate -------------------------------------------------------------------
@@ -300,7 +356,9 @@ def check(state: RAGState) -> dict:
 
 
 def no_results(state: RAGState) -> dict:
-    return _finish(state, cfg.NOT_IN_PAPERS_REPLY, "no_results", [], time.perf_counter(), None)
+    """Reached when there is no context or the best rerank score is below the threshold."""
+    status = "below_threshold" if state.get("context") else "no_results"
+    return _finish(state, cfg.NOT_IN_PAPERS_REPLY, status, [], time.perf_counter(), None)
 
 
 def _finish(state: RAGState, answer: str, status: str, sources: list[dict], start: float,
@@ -331,7 +389,8 @@ def _finish(state: RAGState, answer: str, status: str, sources: list[dict], star
         "hints": state.get("hints", {}),
         "timings": timings,
         "context": [
-            {k: c.get(k) for k in ("n", "paper_id", "chunk_type", "section_path", "page", "score", "ranks")}
+            {k: c.get(k) for k in ("n", "paper_id", "chunk_type", "section_path", "page", "score", "ranks",
+                                   "rerank_score", "fused_rank")}
             for c in state.get("context", [])
         ],
     }

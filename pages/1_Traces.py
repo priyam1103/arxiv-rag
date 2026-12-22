@@ -110,9 +110,13 @@ with tabs[2]:
 # 3 · Rerank
 with tabs[3]:
     if t["rerank"]:
-        table(t["rerank"])
+        st.caption(f"{settings.get('reranker')} re-scored the top {len(t['rerank'])} fused candidates "
+                   f"(score = how well the chunk answers the question, 0-1). 'moved' = places gained vs fusion. "
+                   f"'Not in the papers' threshold: {settings.get('rerank_min_score')}.")
+        table([{k: r[k] for k in ("rerank_rank", "fused_rank", "moved", "rerank_score", "paper_id", "chunk_type",
+                                  "section")} for r in t["rerank"]])
     else:
-        st.info("No reranker yet. Once one is added, this tab shows its score for each candidate and how the order changed.")
+        st.info("The reranker was off for this question (or it ran before the reranker existed).")
 
 # 4 · Context
 with tabs[4]:

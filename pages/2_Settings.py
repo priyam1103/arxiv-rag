@@ -46,9 +46,28 @@ def hint(key: str) -> str:
 
 new: dict = {}
 with st.form("settings"):
-    search_tab, question_tab, context_tab, answer_tab = st.tabs(
-        ["🔍 Search & fusion", "💬 Understanding the question", "📚 Context", "✍️ Answering"]
+    search_tab, rerank_tab, question_tab, context_tab, answer_tab = st.tabs(
+        ["🔍 Search & fusion", "🏅 Reranker", "💬 Understanding the question", "📚 Context", "✍️ Answering"]
     )
+
+    with rerank_tab:
+        st.caption("Qwen3-Reranker-0.6B re-reads the question with each of the top candidates and scores "
+                   "how well it answers it (0-1). On the test set it raised hit@1 from 63% to 80%.")
+        rc = st.columns(4)
+        new["reranker_enabled"] = rc[0].checkbox("Use the reranker", current["reranker_enabled"])
+        new["rerank_top_n"] = rc[1].number_input(
+            "Candidates to rerank", 5, 50, current["rerank_top_n"],
+            help=hint("rerank_top_n") + ". About 0.05 s per candidate on the GPU. On the test set 20 was as "
+                 "good as 50.")
+        new["rerank_min_score"] = rc[2].slider(
+            "'Not in the papers' below", 0.0, 1.0, float(current["rerank_min_score"]), 0.05,
+            help=hint("rerank_min_score") + ". If even the best candidate scores below this, the answer is "
+                 "'not in the papers' without calling the LLM. Test set: answerable questions scored >= 0.99, "
+                 "most unanswerable ones < 0.4.")
+        devices = ["auto", "cuda", "cpu"]
+        new["reranker_device"] = rc[3].selectbox(
+            "Run on", devices, index=devices.index(current["reranker_device"]),
+            help="auto = GPU if about 1.8 GB is free, else CPU. On the CPU it is very slow (~1 s per candidate).")
 
     with search_tab:
         c1, c2 = st.columns(2)

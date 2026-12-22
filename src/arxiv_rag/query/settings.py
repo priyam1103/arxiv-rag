@@ -41,6 +41,11 @@ DEFAULTS: dict[str, Any] = {
     "use_paper_leg": True,
     "use_figures_leg": True,
     "query_instruction": QUERY_INSTRUCTION,
+    # Rerank (step 3): Qwen3-Reranker-0.6B. Test set: top 20 = top 50 quality, 2x faster.
+    "reranker_enabled": True,
+    "rerank_top_n": 20,
+    "rerank_min_score": 0.5,  # best rerank score below this -> "not in the papers" without calling the LLM
+    "reranker_device": "auto",  # auto = GPU if there is room, else CPU (slow)
     # Understanding the question (step 1)
     "condense_follow_ups": True,
     "condense_history_messages": cfg.CONDENSE_HISTORY_MESSAGES,
@@ -99,6 +104,9 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
             out[key] = str(value)
     if out["fusion_method"] not in FUSION_METHODS:
         raise ValueError(f"fusion_method must be one of {FUSION_METHODS}")
+    if out["reranker_device"] not in ("auto", "cuda", "cpu"):
+        raise ValueError("reranker_device must be auto, cuda or cpu")
+    out["rerank_min_score"] = min(1.0, out["rerank_min_score"])
     if "{" in out["answer_system_prompt"] or "}" in out["answer_system_prompt"]:
         pass  # prompts are used as plain text, braces are fine
     return out

@@ -28,6 +28,7 @@ st.set_page_config(page_title="arXiv RAG", page_icon="📄", layout="wide")
 STEP_LABELS = {
     "understand": "Understanding the question",
     "search": "Searching the papers",
+    "rerank": "Reranking the best matches",
     "build_context": "Choosing sources",
     "generate": "Writing the answer",
     "check": "Checking citations",
@@ -154,6 +155,8 @@ def render_debug(debug: dict) -> None:
                             "paper": c["paper_id"],
                             "type": c["chunk_type"],
                             "section": " › ".join(c.get("section_path") or []),
+                            "rerank score": c.get("rerank_score"),
+                            "fused rank": c.get("fused_rank"),
                             "fused score": c.get("score"),
                             **{f"rank: {leg}": r for leg, r in (c.get("ranks") or {}).items()},
                         }
@@ -186,7 +189,7 @@ def stream_answer(thread_id: str, question: str, status) -> None:
         ):
             if mode == "updates":
                 for node in data:
-                    nxt = {"understand": "search", "search": "build_context", "build_context": "generate",
+                    nxt = {"understand": "search", "search": "rerank", "rerank": "build_context", "build_context": "generate",
                            "generate": "check"}.get(node)
                     if nxt in STEP_LABELS:
                         status.update(label=STEP_LABELS[nxt] + "…")

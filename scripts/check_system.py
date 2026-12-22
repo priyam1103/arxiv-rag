@@ -221,7 +221,7 @@ def check_answers() -> None:
 
             # d) out-of-scope question is refused
             s4, secs = run("What is the population of Canada?")
-            check("answers", "out-of-scope question is refused", s4.get("status") in ("not_in_papers", "no_results"),
+            check("answers", "out-of-scope question is refused", s4.get("status") in ("not_in_papers", "no_results", "below_threshold"),
                   f"status {s4.get('status')}, {secs:.1f} s")
 
             # e) no chunk text saved in the chat state
@@ -241,6 +241,15 @@ def check_answers() -> None:
             active = rag_settings.load_active()["_version"]
             used = (tr or {}).get("settings", {}).get("_version")
             check("answers", "question used the active saved settings", used == active, f"version {used} (active {active})")
+
+            # h) the reranker ran (when enabled) and on the GPU
+            if (tr or {}).get("settings", {}).get("reranker_enabled"):
+                rr = tr.get("rerank") or []
+                device = rr[0].get("device") if rr else None
+                check("answers", "reranker scored the top candidates", bool(rr) and all("rerank_score" in r for r in rr),
+                      f"{len(rr)} candidates, best {rr[0]['rerank_score'] if rr else '-'}")
+                check("answers", "reranker runs on the GPU", device == "cuda",
+                      f"device {device}" + ("" if device == "cuda" else "; GPU full? (another app instance loaded it)"))
         finally:
             for t in threads:
                 saver.delete_thread(t)
@@ -259,10 +268,12 @@ def check_answers() -> None:
 def check_gpu() -> None:
     header("8. GPU residency")
     loaded = {m["name"]: m for m in requests.get(f"{OLLAMA_URL}/api/ps", timeout=10).json()["models"]}
-    for model in (cfg.LLM_MODEL, "qwen3-embedding:4b"):
-        m = loaded.get(model)
-        detail = f"{m['size_vram'] / 1e9:.1f} GB VRAM, context {m.get('context_length')}" if m else "not loaded"
-        check("gpu", f"{model} loaded on GPU", bool(m) and m.get("size_vram", 0) > 0, detail)
+    m = loaded.get(cfg.LLM_MODEL)
+    detail = f"context {m.get('context_length')}" if m else "not loaded"
+    check("gpu", f"{cfg.LLM_MODEL} loaded on GPU", bool(m) and m.get("size_vram", 0) > 0, detail)
+    e = loaded.get("qwen3-embedding:4b")
+    check("gpu", "qwen3-embedding:4b loaded on CPU for queries (leaves GPU room for the reranker)",
+          bool(e) and e.get("size_vram", 0) == 0, "on CPU" if e and e.get("size_vram", 0) == 0 else "on GPU" if e else "not loaded")
 
 
 def main() -> None:

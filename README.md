@@ -145,6 +145,24 @@ Qdrant score, paper, section), the fused list with each leg's RRF contribution, 
 exact prompt, raw and final answer, citation check, settings and timings. Open it from the
 sidebar or "View full trace" under any answer.
 
+**Reranker** (`src/arxiv_rag/rerank/`): Qwen3-Reranker-0.6B re-scores the top 20 fused candidates
+(P("yes, this passage answers the question"), 0-1) on the GPU in about 1 s. If the best score is
+below 0.5 the answer is "not in the papers" without calling the LLM. To make room on the 12 GB
+GPU, query embeddings now run on the CPU (0.17 s per question).
+
+**Test set and retrieval evaluation**: `uv run scripts/make_testset.py` drafts questions from chunks
+with gemma4:12b into `eval/questions.jsonl`; review them on the app's **Test set** page; then
+`uv run scripts/eval_retrieval.py [--rerank] [--include-drafts] --label NAME` writes per-question
+results and appends to `results/eval/summary.csv`. On the 60 draft questions (unreviewed):
+
+| | recall@50 | hit@1 | hit@5 | hit@8 | MRR@10 | s/question |
+|---|---|---|---|---|---|---|
+| fusion only | 1.00 | 0.63 | 0.97 | 0.98 | 0.77 | 0.04 |
+| + reranker, top 20 | 1.00 | **0.80** | 0.98 | **1.00** | **0.89** | 1.2 |
+| + reranker, top 50 | 1.00 | 0.80 | 0.98 | 1.00 | 0.89 | 2.6 |
+
+Best rerank score: answerable questions all >= 0.99; unanswerable median 0.05 (7 of 8 below 0.5).
+
 **Settings** (`pages/2_Settings.py`, table `rag_settings`): all tunable parameters in one place.
 Search & fusion (method rrf / dense_only / bm25_only, k, leg weights, results per leg, candidates
 kept, hnsw_ef, paper/figure legs on or off, query instruction), follow-up rewriting (on/off,

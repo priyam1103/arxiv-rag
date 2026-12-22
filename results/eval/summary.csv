@@ -1,0 +1,5 @@
+when,label,settings_version,rerank,rerank_top_n,questions,drafts_included,answerable,recall@pool,hit@1,hit@5,hit@8,mrr@10,seconds_per_q,unanswerable,top_score_answerable_median,top_score_unanswerable_median
+2026-12-22 17:10,baseline-drafts,1,False,,68,68,60,1.0,0.633,0.967,0.983,0.765,0.042,8,0.0328,0.0309
+2026-12-22 17:16,qwen3-top20,1,True,20,68,68,60,1.0,0.8,0.983,1.0,0.889,1.155,8,0.9997,0.0517
+2026-12-22 17:18,qwen3-top30,1,True,30,68,68,60,1.0,0.8,0.983,1.0,0.889,1.631,8,0.9997,0.0521
+2026-12-22 17:22,qwen3-top50,1,True,50,68,68,60,1.0,0.8,0.983,1.0,0.889,2.605,8,0.9997,0.0521

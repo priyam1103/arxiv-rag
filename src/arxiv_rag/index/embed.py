@@ -38,6 +38,7 @@ def embed_dense(
     batch_size: int = 16,
     num_ctx: int | None = None,
     keep_alive: str | None = None,
+    num_gpu: int | None = None,
 ) -> np.ndarray:
     """Embed texts with Ollama. Returns float32 array of shape (n, DENSE_DIM), L2-normalised.
 
@@ -47,8 +48,13 @@ def embed_dense(
     out: list[list[float]] = []
     for i in range(0, len(texts), batch_size):
         body: dict = {"model": EMBED_MODEL, "input": texts[i : i + batch_size], "truncate": False}
+        options = {}
         if num_ctx:
-            body["options"] = {"num_ctx": num_ctx}
+            options["num_ctx"] = num_ctx
+        if num_gpu is not None:
+            options["num_gpu"] = num_gpu  # 0 = run on the CPU
+        if options:
+            body["options"] = options
         if keep_alive:
             body["keep_alive"] = keep_alive
         resp = requests.post(
@@ -66,14 +72,20 @@ def embed_dense(
     return arr
 
 
-QUERY_NUM_CTX = 512  # questions are short; at 512 the model takes ~2.6 GB and fits beside gemma4:12b
+QUERY_NUM_CTX = 512  # questions are short
 QUERY_KEEP_ALIVE = "30m"
+# Query embeddings run on the CPU (num_gpu=0): one short question takes ~0.17 s there, and it
+# leaves the GPU to gemma4:12b plus the reranker (which scores 30-50 passages and needs the GPU).
+QUERY_ON_CPU = True
 
 
 def embed_queries(queries: list[str], instruction: str | None = None) -> np.ndarray:
-    """Dense vectors for questions (instruction-prefixed), sized to stay resident on the GPU."""
+    """Dense vectors for questions (instruction-prefixed)."""
     return embed_dense(
-        [format_query(q, instruction) for q in queries], num_ctx=QUERY_NUM_CTX, keep_alive=QUERY_KEEP_ALIVE
+        [format_query(q, instruction) for q in queries],
+        num_ctx=QUERY_NUM_CTX,
+        keep_alive=QUERY_KEEP_ALIVE,
+        num_gpu=0 if QUERY_ON_CPU else None,
     )
 
 
