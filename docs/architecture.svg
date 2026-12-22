@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1830" width="2400" height="1830" font-family="Helvetica, Arial, sans-serif"><defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#16181D"/></marker><marker id="headred" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D93B3B"/></marker><filter id="shadow" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="1.5" dy="2" stdDeviation="1.2" flood-opacity="0.18"/></filter></defs><rect width="2400" height="1830" fill="#FFFFFF"/><rect x="40" y="38" width="980" height="78" fill="#FFF6E0" stroke="#D19A1E" stroke-width="2"/>
+<text x="56" y="97" font-size="50" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">arXiv RAG: system architecture</text>
+<rect x="40" y="124" width="1200" height="46" fill="#FDF0F1" stroke="#D9707A" stroke-width="2"/>
+<text x="56" y="157" font-size="22" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Local RAG over arXiv cs.CL + cs.IR papers and your own PDFs · one 12 GB GPU · no paid APIs</text>
+<rect x="1740" y="38" width="600" height="190" rx="22" fill="#F5F6F8" stroke="#9AA3AE" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="1764" y="70" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Legend</text>
+<polyline points="1770,110 1860,110" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<text x="1878" y="115" font-size="15" font-weight="normal" font-style="normal" text-anchor="start" fill="#16181D">Main flow</text>
+<polyline points="1770,148 1860,148" fill="none" stroke="#16181D" stroke-width="2.2" stroke-dasharray="8 6" marker-end="url(#head)" stroke-linejoin="round"/>
+<text x="1878" y="153" font-size="15" font-weight="normal" font-style="normal" text-anchor="start" fill="#16181D">Side flow: reads, writes, fallback</text>
+<polyline points="1770,186 1860,186" fill="none" stroke="#D93B3B" stroke-width="2.2" marker-end="url(#headred)" stroke-linejoin="round"/>
+<text x="1878" y="191" font-size="15" font-weight="normal" font-style="normal" text-anchor="start" fill="#16181D">Future enhancement (not built)</text>
+<circle cx="2190" cy="98" r="18" fill="#16181D"/>
+<text x="2190" y="103" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">1</text>
+<text x="2222" y="103" font-size="15" font-weight="normal" font-style="normal" text-anchor="start" fill="#16181D">Step number</text>
+<rect x="40" y="340" width="300" height="340" rx="22" fill="#F5F6F8" stroke="#9AA3AE" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="64" y="372" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Data sources</text>
+<rect x="80" y="385" width="220" height="100" rx="12" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2" filter="url(#shadow)"/>
+<text x="190" y="422" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">arXiv API</text>
+<text x="190" y="440" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">cs.CL + cs.IR papers: metadata</text>
+<text x="190" y="456" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">+ PDF</text>
+<rect x="80" y="509" width="220" height="100" rx="12" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2" filter="url(#shadow)"/>
+<text x="190" y="555" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Your PDFs</text>
+<text x="190" y="572" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">from the Upload page</text>
+<rect x="400" y="340" width="1280" height="340" rx="22" fill="#FFF6E0" stroke="#D19A1E" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="424" y="372" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Ingestion pipeline (batch scripts + upload jobs)</text>
+<text x="418" y="664" font-size="13" font-weight="normal" font-style="italic" text-anchor="start" fill="#59606B">Docling · LangChain splitters · Ollama · FastEmbed · Redis + RQ</text>
+<rect x="440" y="410" width="200" height="110" rx="12" fill="#FFD27A" stroke="#D19A1E" stroke-width="2" filter="url(#shadow)"/>
+<text x="540" y="452" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Fetch / upload</text>
+<text x="540" y="470" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">arXiv API, or a Redis + RQ</text>
+<text x="540" y="486" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">upload job</text>
+<rect x="704" y="410" width="200" height="110" rx="12" fill="#FFD27A" stroke="#D19A1E" stroke-width="2" filter="url(#shadow)"/>
+<text x="804" y="452" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Parse</text>
+<text x="804" y="470" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">Docling rich: layout,</text>
+<text x="804" y="486" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">tables, LaTeX, figure PNGs</text>
+<rect x="968" y="410" width="200" height="110" rx="12" fill="#FFD27A" stroke="#D19A1E" stroke-width="2" filter="url(#shadow)"/>
+<text x="1068" y="444" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Chunk</text>
+<text x="1068" y="461" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">S3 structure-aware, ≤ 512</text>
+<text x="1068" y="478" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">tokens, table + figure</text>
+<text x="1068" y="495" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">chunks</text>
+<rect x="1232" y="410" width="200" height="110" rx="12" fill="#FFD27A" stroke="#D19A1E" stroke-width="2" filter="url(#shadow)"/>
+<text x="1332" y="452" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Embed</text>
+<text x="1332" y="470" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">qwen3-embedding:4b</text>
+<text x="1332" y="486" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">(2,560-d) + BM25 sparse</text>
+<rect x="1496" y="410" width="160" height="110" rx="12" fill="#FFD27A" stroke="#D19A1E" stroke-width="2" filter="url(#shadow)"/>
+<text x="1576" y="452" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Upsert</text>
+<text x="1576" y="470" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">into Qdrant; index</text>
+<text x="1576" y="486" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">version +1</text>
+<rect x="704" y="560" width="200" height="64" rx="12" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2" stroke-dasharray="6 4" filter="url(#shadow)"/>
+<text x="804" y="580" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">OCR fallback</text>
+<text x="804" y="596" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">flagged pages: Tesseract →</text>
+<text x="804" y="614" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">gemma4 vision</text>
+<rect x="1740" y="340" width="600" height="340" rx="22" fill="#F5F6F8" stroke="#9AA3AE" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="1764" y="372" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Storage (Docker)</text>
+<text x="2070" y="664" font-size="13" font-weight="normal" font-style="italic" text-anchor="start" fill="#59606B">qdrant 1.21 · postgres 18 · redis 8</text>
+<path d="M1770,399 v142 a85.0,14 0 0 0 170,0 v-142" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2"/>
+<ellipse cx="1855.0" cy="399" rx="85.0" ry="14" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2"/>
+<text x="1855" y="465" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Qdrant</text>
+<text x="1855" y="482" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">chunks: dense + BM25</text>
+<text x="1855" y="499" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">vectors, payload</text>
+<text x="1855" y="516" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">filters</text>
+<path d="M1956,399 v142 a85.0,14 0 0 0 170,0 v-142" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2"/>
+<ellipse cx="2041.0" cy="399" rx="85.0" ry="14" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2"/>
+<text x="2041" y="474" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Postgres</text>
+<text x="2041" y="490" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">chats, traces,</text>
+<text x="2041" y="508" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">settings, upload jobs</text>
+<path d="M2142,399 v142 a85.0,14 0 0 0 170,0 v-142" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2"/>
+<ellipse cx="2227.0" cy="399" rx="85.0" ry="14" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2"/>
+<text x="2227" y="474" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Redis</text>
+<text x="2227" y="490" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">answer cache, upload</text>
+<text x="2227" y="508" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">queue, index version</text>
+<rect x="40" y="800" width="300" height="560" rx="22" fill="#F5F6F8" stroke="#9AA3AE" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="64" y="832" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Client (Streamlit)</text>
+<rect x="80" y="860" width="220" height="100" rx="12" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2" filter="url(#shadow)"/>
+<text x="190" y="906" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">User question</text>
+<text x="190" y="923" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">in a chat (follow-ups too)</text>
+<rect x="80" y="1000" width="220" height="130" rx="12" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2" filter="url(#shadow)"/>
+<text x="190" y="1044" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Pages</text>
+<text x="190" y="1061" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">Chat · Traces · Settings ·</text>
+<text x="190" y="1078" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">Test set · Eval · Upload (also</text>
+<text x="190" y="1095" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">a CLI)</text>
+<rect x="80" y="1170" width="220" height="110" rx="12" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2" filter="url(#shadow)"/>
+<text x="190" y="1212" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Answer + sources</text>
+<text x="190" y="1230" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">streamed, figures inline, ⚡</text>
+<text x="190" y="1246" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">note if cached</text>
+<rect x="400" y="800" width="1280" height="560" rx="22" fill="#EAF3FE" stroke="#3E86D6" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="424" y="832" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Query pipeline (LangGraph, Postgres checkpointer)</text>
+<text x="1202" y="1344" font-size="13" font-weight="normal" font-style="italic" text-anchor="start" fill="#59606B">LangGraph · Qdrant · Qwen3-Reranker (transformers) · Redis</text>
+<rect x="440" y="860" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="535" y="906" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Understand</text>
+<text x="535" y="923" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">hints; rewrite follow-ups</text>
+<rect x="694" y="860" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="789" y="898" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Cache tier 1</text>
+<text x="789" y="914" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">same question: hit in</text>
+<text x="789" y="932" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">0.01 s</text>
+<rect x="948" y="860" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="1043" y="898" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Hybrid search</text>
+<text x="1043" y="914" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">dense + BM25 (+ paper,</text>
+<text x="1043" y="932" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">figure lists)</text>
+<rect x="1202" y="860" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="1297" y="898" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Fusion</text>
+<text x="1297" y="914" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">RRF k = 60 in Python (or</text>
+<text x="1297" y="932" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">score)</text>
+<rect x="1456" y="860" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="1551" y="898" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Rerank</text>
+<text x="1551" y="914" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">Qwen3-Reranker-0.6B, top</text>
+<text x="1551" y="932" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">20, GPU</text>
+<rect x="440" y="1080" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="535" y="1118" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Build context</text>
+<text x="535" y="1134" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">8 chunks / 5k tokens,</text>
+<text x="535" y="1152" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">per-paper cap</text>
+<rect x="694" y="1080" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="789" y="1126" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Evidence gate</text>
+<text x="789" y="1143" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">best rerank score ≥ 0.5?</text>
+<rect x="948" y="1080" width="190" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="1043" y="1118" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Cache tier 2</text>
+<text x="1043" y="1134" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">same question + sources:</text>
+<text x="1043" y="1152" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">1.2 s</text>
+<rect x="694" y="1244" width="190" height="60" rx="12" fill="#E4E7EB" stroke="#9AA3AE" stroke-width="2" filter="url(#shadow)"/>
+<text x="789" y="1270" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Not in the papers</text>
+<text x="789" y="1287" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">no LLM call</text>
+<rect x="1740" y="800" width="600" height="560" rx="22" fill="#EAF3FE" stroke="#3E86D6" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="1764" y="832" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Answer generation (Ollama)</text>
+<rect x="1780" y="860" width="230" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="1895" y="898" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Answer prompt</text>
+<text x="1895" y="914" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">from the Settings page</text>
+<text x="1895" y="932" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">(versioned)</text>
+<rect x="2074" y="860" width="230" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="2189" y="906" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">gemma4:12b</text>
+<text x="2189" y="923" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">temp 0.2, 8k context, streamed</text>
+<rect x="2074" y="1080" width="230" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="2189" y="1118" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Check citations</text>
+<text x="2189" y="1134" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">drop invalid [n]; store in</text>
+<text x="2189" y="1152" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">cache</text>
+<rect x="1780" y="1080" width="230" height="100" rx="12" fill="#A9D0F7" stroke="#3E86D6" stroke-width="2" filter="url(#shadow)"/>
+<text x="1895" y="1118" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Answer with sources</text>
+<text x="1895" y="1134" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">numbered [n] citations +</text>
+<text x="1895" y="1152" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">figures</text>
+<rect x="40" y="1480" width="1640" height="310" rx="22" fill="#F1ECF8" stroke="#8F73C2" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="64" y="1512" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Observability &amp; evaluation</text>
+<text x="58" y="1774" font-size="13" font-weight="normal" font-style="italic" text-anchor="start" fill="#59606B">Postgres · Streamlit pages · scripts/eval_agent.py, eval_compare.py · evals run with the answer cache off</text>
+<rect x="80" y="1550" width="230" height="110" rx="12" fill="#D9CBEE" stroke="#8F73C2" stroke-width="2" filter="url(#shadow)"/>
+<text x="195" y="1592" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Health checks</text>
+<text x="195" y="1610" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">check_system (41), check_cache</text>
+<text x="195" y="1626" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">(12)</text>
+<rect x="420" y="1550" width="230" height="110" rx="12" fill="#D9CBEE" stroke="#8F73C2" stroke-width="2" filter="url(#shadow)"/>
+<text x="535" y="1601" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Traces</text>
+<text x="535" y="1618" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">every step of every question</text>
+<rect x="710" y="1550" width="230" height="110" rx="12" fill="#D9CBEE" stroke="#8F73C2" stroke-width="2" filter="url(#shadow)"/>
+<text x="825" y="1592" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Settings versions</text>
+<text x="825" y="1610" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">every change saved; traces</text>
+<text x="825" y="1626" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">record which</text>
+<rect x="1000" y="1550" width="230" height="110" rx="12" fill="#D9CBEE" stroke="#8F73C2" stroke-width="2" filter="url(#shadow)"/>
+<text x="1115" y="1592" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Eval through the agent</text>
+<text x="1115" y="1610" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">same graph; retrieval + full</text>
+<text x="1115" y="1626" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">mode</text>
+<rect x="1290" y="1550" width="230" height="110" rx="12" fill="#D9CBEE" stroke="#8F73C2" stroke-width="2" filter="url(#shadow)"/>
+<text x="1405" y="1592" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Eval dashboard</text>
+<text x="1405" y="1610" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">recall, precision, hit, MRR for</text>
+<text x="1405" y="1626" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">5 setups</text>
+<rect x="1740" y="1480" width="600" height="310" rx="22" fill="#FDF0F1" stroke="#D9707A" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="1764" y="1512" font-size="20" font-weight="bold" font-style="normal" text-anchor="start" fill="#16181D">Future enhancements (not built)</text>
+<rect x="1780" y="1550" width="250" height="90" rx="12" fill="#F7D3D6" stroke="#D9707A" stroke-width="2" stroke-dasharray="6 4" filter="url(#shadow)"/>
+<text x="1905" y="1591" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Similar-question cache</text>
+<text x="1905" y="1608" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">same sources + close embedding</text>
+<rect x="2064" y="1550" width="250" height="90" rx="12" fill="#F7D3D6" stroke="#D9707A" stroke-width="2" stroke-dasharray="6 4" filter="url(#shadow)"/>
+<text x="2189" y="1582" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Citation entailment check</text>
+<text x="2189" y="1600" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">does source [n] support the</text>
+<text x="2189" y="1616" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">sentence?</text>
+<rect x="1780" y="1680" width="250" height="90" rx="12" fill="#F7D3D6" stroke="#D9707A" stroke-width="2" stroke-dasharray="6 4" filter="url(#shadow)"/>
+<text x="1905" y="1721" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Paraphrased test set</text>
+<text x="1905" y="1738" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">fair dense vs BM25 comparison</text>
+<rect x="2064" y="1680" width="250" height="90" rx="12" fill="#F7D3D6" stroke="#D9707A" stroke-width="2" stroke-dasharray="6 4" filter="url(#shadow)"/>
+<text x="2189" y="1721" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" fill="#16181D">Per-user uploads</text>
+<text x="2189" y="1738" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" fill="#16181D">private collections per user</text>
+<polyline points="300,435 370,435 370,465 440,465" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="300,559 370,559 370,465 436,465" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="640,465 704,465" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="904,465 968,465" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1168,465 1232,465" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1432,465 1496,465" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1656,465 1770,465" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="804,520 804,560" fill="none" stroke="#16181D" stroke-width="2.2" stroke-dasharray="8 6" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="300,910 440,910" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="630,910 694,910" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="884,910 948,910" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1138,910 1202,910" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1392,910 1456,910" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1551,960 1551,1020 535,1020 535,1080" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="630,1130 694,1130" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="884,1130 948,1130" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="789,1180 789,1244" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1138,1130 1710,1130 1710,910 1780,910" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<rect x="1318" y="1108" width="203" height="20" rx="4" fill="#FFFFFF" opacity="0.92"/>
+<text x="1420" y="1123" font-size="12.5" font-weight="normal" font-style="italic" text-anchor="middle" fill="#16181D">on a miss: question + sources</text>
+<polyline points="2010,910 2074,910" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="2189,960 2189,1080" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="2074,1130 2010,1130" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<polyline points="1895,1180 1895,1400 190,1400 190,1280" fill="none" stroke="#16181D" stroke-width="2.2" marker-end="url(#head)" stroke-linejoin="round"/>
+<rect x="1106" y="1378" width="309" height="20" rx="4" fill="#FFFFFF" opacity="0.92"/>
+<text x="1260" y="1393" font-size="12.5" font-weight="normal" font-style="italic" text-anchor="middle" fill="#16181D">answer + sources (cache hits return here too)</text>
+<polyline points="1043,860 1043,740 1855,740 1855,555" fill="none" stroke="#16181D" stroke-width="2.2" stroke-dasharray="8 6" marker-end="url(#head)" stroke-linejoin="round"/>
+<rect x="1404" y="718" width="91" height="20" rx="4" fill="#FFFFFF" opacity="0.92"/>
+<text x="1450" y="733" font-size="12.5" font-weight="normal" font-style="italic" text-anchor="middle" fill="#16181D">reads chunks</text>
+<polyline points="535,1180 535,1550" fill="none" stroke="#16181D" stroke-width="2.2" stroke-dasharray="8 6" marker-end="url(#head)" stroke-linejoin="round"/>
+<rect x="545" y="1450" width="190" height="20" rx="4" fill="#FFFFFF" opacity="0.92"/>
+<text x="640" y="1465" font-size="12.5" font-weight="normal" font-style="italic" text-anchor="middle" fill="#16181D">every step writes its trace</text>
+<polyline points="1780,1595 1710,1595 1710,1430 1043,1430 1043,1180" fill="none" stroke="#D93B3B" stroke-width="2.2" marker-end="url(#headred)" stroke-linejoin="round"/>
+<polyline points="2189,1550 2189,1180" fill="none" stroke="#D93B3B" stroke-width="2.2" marker-end="url(#headred)" stroke-linejoin="round"/>
+<circle cx="368" cy="360" r="18" fill="#16181D"/>
+<text x="368" y="365" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">1</text>
+<circle cx="900" cy="520" r="18" fill="#16181D"/>
+<text x="900" y="525" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">2</text>
+<circle cx="1712" cy="405" r="18" fill="#16181D"/>
+<text x="1712" y="410" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">3</text>
+<circle cx="376" cy="868" r="18" fill="#16181D"/>
+<text x="376" y="873" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">4</text>
+<circle cx="880" cy="960" r="18" fill="#16181D"/>
+<text x="880" y="965" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">5</text>
+<circle cx="1134" cy="960" r="18" fill="#16181D"/>
+<text x="1134" y="965" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">6</text>
+<circle cx="1642" cy="960" r="18" fill="#16181D"/>
+<text x="1642" y="965" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">7</text>
+<circle cx="1134" cy="1180" r="18" fill="#16181D"/>
+<text x="1134" y="1185" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">8</text>
+<circle cx="2300" cy="960" r="18" fill="#16181D"/>
+<text x="2300" y="965" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">9</text>
+<circle cx="250" cy="1310" r="18" fill="#16181D"/>
+<text x="250" y="1315" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">10</text>
+<circle cx="570" cy="1310" r="18" fill="#16181D"/>
+<text x="570" y="1315" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">11</text>
+<circle cx="2026" cy="1634" r="18" fill="#16181D"/>
+<text x="2026" y="1639" font-size="15" font-weight="bold" text-anchor="middle" fill="#FFFFFF">12</text></svg>

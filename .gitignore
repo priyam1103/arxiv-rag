@@ -19,3 +19,7 @@ results/*.log
 postgres_data/
 .env
 redis_data/
+
+# Parsed paper text (arXiv licenses do not allow redistribution)
+results/manual/**/*_output.md
+results/manual/**/s3_chunks.*
