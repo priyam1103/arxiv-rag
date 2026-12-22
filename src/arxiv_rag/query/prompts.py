@@ -11,7 +11,8 @@ Rules:
 - Put a citation like [1] or [2][4] right after every sentence that uses a source. Cite the source numbers exactly as given.
 - If the sources do not contain the answer, reply with exactly: {NOT_IN_PAPERS}
 - If the sources answer only part of the question, answer that part and say what is missing.
-- Be concise: a few short paragraphs at most. Name papers by their title when it helps."""
+- Be a little bit more descriptive with your answers. Don't only give one-liners. 
+- Name papers by their title when it helps."""
 
 ANSWER_USER = """Sources:
 

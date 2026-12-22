@@ -1,4 +1,9 @@
-"""The steps of the query pipeline (one function per LangGraph node)."""
+"""The steps of the query pipeline (one function per LangGraph node).
+
+Every step also writes its part of the per-question trace (see tracing.py): what the
+question was understood as, what each search leg returned, how fusion scored it, what
+went into the context, the exact prompt, and the answer.
+"""
 
 from __future__ import annotations
 
@@ -7,16 +12,20 @@ import time
 from functools import lru_cache
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_ollama import ChatOllama
 from qdrant_client import QdrantClient
 from qdrant_client import models as qm
 
 from arxiv_rag.index import ALIAS
-from arxiv_rag.index.search import build_legs, fuse_rrf, run_legs
+from arxiv_rag.index.embed import EMBED_MODEL
+from arxiv_rag.index.search import _weight, build_legs, fuse, run_legs
 
 from . import config as cfg
+from . import settings as rag_settings
+from . import tracing
 from .papers import explicit_arxiv_ids, named_papers
-from .prompts import ANSWER_SYSTEM, ANSWER_USER, CONDENSE_SYSTEM
+from .prompts import ANSWER_USER
 from .state import RAGState
 
 FIGURE_WORDS = re.compile(r"\b(fig(ure)?s?\.?|tables?|charts?|plots?|diagrams?)\b", re.IGNORECASE)
@@ -31,36 +40,71 @@ def qdrant() -> QdrantClient:
     return QdrantClient(url=cfg.QDRANT_URL)
 
 
-@lru_cache(maxsize=1)
-def llm() -> ChatOllama:
+@lru_cache(maxsize=8)
+def _llm(model: str, temperature: float, num_ctx: int, reasoning: bool) -> ChatOllama:
     return ChatOllama(
-        model=cfg.LLM_MODEL,
-        temperature=cfg.LLM_TEMPERATURE,
-        num_ctx=cfg.LLM_NUM_CTX,
+        model=model,
+        temperature=temperature,
+        num_ctx=num_ctx,
         keep_alive=cfg.LLM_KEEP_ALIVE,
-        reasoning=False,  # gemma4's thinking mode adds latency; not needed for grounded answers
+        reasoning=reasoning,  # gemma4's thinking mode adds latency; off by default
     )
+
+
+def llm(s: dict) -> ChatOllama:
+    """The chat model as configured in the saved settings."""
+    return _llm(s["llm_model"], s["llm_temperature"], s["llm_num_ctx"], s["llm_reasoning"])
 
 
 def _timed(state: RAGState, step: str, start: float) -> dict[str, float]:
     return {**state.get("timings", {}), step: round(time.perf_counter() - start, 2)}
 
 
+def _weights(s: dict) -> dict[str, float]:
+    return {"dense": s["weight_dense"], "bm25": s["weight_bm25"], "paper": s["weight_paper"], "figures": s["weight_figures"]}
+
+
+def _limits(s: dict) -> dict[str, int]:
+    return {"dense": s["limit_dense"], "bm25": s["limit_bm25"], "paper": s["limit_paper"], "figures": s["limit_figures"]}
+
+
+def settings_snapshot(s: dict) -> dict:
+    """The settings in effect for this question (saved version + fixed parts), stored with the trace."""
+    return {**s, "embed_model": EMBED_MODEL, "reranker": None}
+
+
+def _hit(p, rank: int) -> dict:
+    """Compact description of one Qdrant result, for the trace."""
+    pl = p.payload or {}
+    return {
+        "rank": rank,
+        "score": round(p.score, 5),
+        "point_id": str(p.id),
+        "chunk_id": pl.get("chunk_id"),
+        "paper_id": pl.get("paper_id"),
+        "chunk_type": pl.get("chunk_type"),
+        "section": " > ".join(pl.get("section_path") or []),
+    }
+
+
 # --- 1 · Understand -------------------------------------------------------------
 
 
-def understand(state: RAGState) -> dict:
+def understand(state: RAGState, config: RunnableConfig) -> dict:
     start = time.perf_counter()
     question = state["messages"][-1].content
     history = state["messages"][:-1]
+    s = rag_settings.load_active()  # the system settings saved in the Settings tab
+    trace_id = tracing.start(config["configurable"]["thread_id"], question, settings_snapshot(s))
 
     standalone = ""
     is_follow_up = bool(history) and bool(FOLLOW_UP_WORDS.search(question) or len(question.split()) < 6)
-    if is_follow_up:
-        recent = history[-cfg.CONDENSE_HISTORY_MESSAGES :]
+    if is_follow_up and s["condense_follow_ups"]:
+        recent = history[-s["condense_history_messages"] :]
         transcript = "\n".join(f"{'User' if isinstance(m, HumanMessage) else 'Assistant'}: {m.content}" for m in recent)
-        reply = llm().invoke(
-            [SystemMessage(CONDENSE_SYSTEM), HumanMessage(f"Conversation:\n{transcript}\n\nLatest message: {question}")]
+        reply = llm(s).invoke(
+            [SystemMessage(s["condense_system_prompt"]),
+             HumanMessage(f"Conversation:\n{transcript}\n\nLatest message: {question}")]
         )
         candidate = reply.content.strip().strip('"')
         if candidate and candidate != question:
@@ -75,11 +119,15 @@ def understand(state: RAGState) -> dict:
     }
     if is_follow_up and not hints["named_papers"]:
         hints["named_papers"] = list(state.get("active_paper_ids", []))  # "it" = the papers we were discussing
+    timings = _timed({"timings": {}}, "understand", start)  # new turn: reset timings
+    tracing.update(trace_id, standalone_query=standalone or None, hints=hints)
     return {
         "question": question,
         "standalone_query": standalone,
         "hints": hints,
-        "timings": _timed({"timings": {}}, "understand", start),  # new turn: reset timings
+        "trace_id": trace_id,
+        "settings": s,
+        "timings": timings,
     }
 
 
@@ -88,6 +136,7 @@ def understand(state: RAGState) -> dict:
 
 def search(state: RAGState) -> dict:
     start = time.perf_counter()
+    s = state["settings"]
     hints = state["hints"]
     hard = None
     if hints["arxiv_ids"]:
@@ -95,11 +144,15 @@ def search(state: RAGState) -> dict:
     legs = build_legs(
         state["question"],
         hard_filter=hard,
-        paper_ids=hints["named_papers"] or None,
-        figures=hints["figures"],
+        paper_ids=(hints["named_papers"] or None) if s["use_paper_leg"] else None,
+        figures=hints["figures"] and s["use_figures_leg"],
         extra_queries=[state["standalone_query"]] if state.get("standalone_query") else None,
+        limits=_limits(s),
+        hnsw_ef=s["hnsw_ef"],
+        instruction=s["query_instruction"],
     )
-    fused = fuse_rrf(run_legs(qdrant(), legs))
+    results = run_legs(qdrant(), legs)
+    fused = fuse(results, k=s["rrf_k"], weights=_weights(s), method=s["fusion_method"], limit=s["fused_candidates"])
     candidates = [
         {
             "point_id": c.point_id,
@@ -112,6 +165,31 @@ def search(state: RAGState) -> dict:
         }
         for c in fused
     ]
+    tracing.update(
+        state.get("trace_id"),
+        legs={leg: [_hit(p, r) for r, p in enumerate(points, start=1)] for leg, points in results.items()},
+        fused=[
+            {
+                "rank": i,
+                "point_id": c["point_id"],
+                "rrf_score": c["score"],
+                "ranks": c["ranks"],
+                "contributions": {
+                    leg: round(_weight(leg, _weights(s)) / (s["rrf_k"] + r), 5)
+                    for leg, r in c["ranks"].items()
+                    if s["fusion_method"] == "rrf"
+                    or (s["fusion_method"] == "dense_only" and leg.split("_")[0] != "bm25")
+                    or (s["fusion_method"] == "bm25_only" and leg.split("_")[0] == "bm25")
+                },
+                "chunk_id": c["chunk_id"],
+                "paper_id": c["paper_id"],
+                "chunk_type": c["chunk_type"],
+                "section": " > ".join(c["section_path"] or []),
+                "token_count": c["token_count"],
+            }
+            for i, c in enumerate(candidates, start=1)
+        ],
+    )
     return {"candidates": candidates, "timings": _timed(state, "search", start)}
 
 
@@ -120,21 +198,28 @@ def search(state: RAGState) -> dict:
 
 def build_context(state: RAGState) -> dict:
     start = time.perf_counter()
+    s = state["settings"]
     chosen: list[dict] = []
+    skipped: list[dict] = []
     per_paper: dict[str, int] = {}
     tokens = 0
     # The per-paper cap keeps broad questions from being filled by one paper. When the
     # question names a paper (or continues a chat about one), more of that paper is
-    # exactly what we want, so the cap is off.
-    cap = None if state["hints"].get("named_papers") or state["hints"].get("arxiv_ids") else cfg.MAX_CHUNKS_PER_PAPER
-    for c in state["candidates"]:  # best fused score first
-        if len(chosen) >= cfg.MAX_CONTEXT_CHUNKS:
-            break
-        if cap is not None and per_paper.get(c["paper_id"], 0) >= cap:
+    # usually what we want, so by default the cap is off then.
+    names_paper = bool(state["hints"].get("named_papers") or state["hints"].get("arxiv_ids"))
+    cap = None if (names_paper and s["cap_only_broad_questions"]) else s["max_chunks_per_paper"]
+    for fused_rank, c in enumerate(state["candidates"], start=1):  # best fused score first
+        reason = None
+        if len(chosen) >= s["max_context_chunks"]:
+            reason = f"context full ({s['max_context_chunks']} chunks)"
+        elif cap is not None and per_paper.get(c["paper_id"], 0) >= cap:
+            reason = f"per-paper cap ({cap})"
+        elif tokens + (c["token_count"] or 0) > s["max_context_tokens"]:
+            reason = f"token budget ({s['max_context_tokens']})"
+        if reason:
+            skipped.append({"fused_rank": fused_rank, "chunk_id": c["chunk_id"], "paper_id": c["paper_id"], "reason": reason})
             continue
-        if tokens + (c["token_count"] or 0) > cfg.MAX_CONTEXT_TOKENS:
-            continue
-        chosen.append(c)
+        chosen.append({**c, "fused_rank": fused_rank})
         per_paper[c["paper_id"]] = per_paper.get(c["paper_id"], 0) + 1
         tokens += c["token_count"] or 0
 
@@ -142,6 +227,15 @@ def build_context(state: RAGState) -> dict:
     paper_order = {pid: i for i, pid in enumerate(dict.fromkeys(c["paper_id"] for c in chosen))}
     chosen.sort(key=lambda c: (paper_order[c["paper_id"]], c["position"]))
     context = [{**c, "n": i} for i, c in enumerate(chosen, start=1)]
+    tracing.update(
+        state.get("trace_id"),
+        context=[
+            {k: c.get(k) for k in ("n", "fused_rank", "point_id", "chunk_id", "paper_id", "chunk_type",
+                                   "section_path", "page", "token_count", "score", "ranks")}
+            for c in context
+        ],
+        skipped=skipped[:50],
+    )
     return {"context": context, "timings": _timed(state, "build_context", start)}
 
 
@@ -168,7 +262,14 @@ def generate(state: RAGState) -> dict:
     text_by_id = {str(p.id): p.payload["text"] for p in points}
     sources = "\n\n".join(_source_block(c, text_by_id.get(c["point_id"], "")) for c in context)
     question = state.get("standalone_query") or state["question"]
-    reply = llm().invoke([SystemMessage(ANSWER_SYSTEM), HumanMessage(ANSWER_USER.format(sources=sources, question=question))])
+    user_prompt = ANSWER_USER.format(sources=sources, question=question)
+    s = state["settings"]
+    reply = llm(s).invoke([SystemMessage(s["answer_system_prompt"]), HumanMessage(user_prompt)])
+    tracing.update(
+        state.get("trace_id"),
+        prompt=f"--- SYSTEM ---\n{s['answer_system_prompt']}\n\n--- USER ---\n{user_prompt}",
+        draft=reply.content,
+    )
     return {"draft": reply.content, "timings": _timed(state, "generate", start)}
 
 
@@ -181,38 +282,65 @@ def check(state: RAGState) -> dict:
     by_n = {c["n"]: c for c in state["context"]}
 
     if cfg.NOT_IN_PAPERS in draft and len(draft) < len(cfg.NOT_IN_PAPERS) + 40:
-        return _finish(state, cfg.NOT_IN_PAPERS_REPLY, "not_in_papers", [], start)
+        return _finish(state, cfg.NOT_IN_PAPERS_REPLY, "not_in_papers", [], start, {"valid": [], "invalid": []})
 
     cited: list[int] = []
+    invalid: list[int] = []
 
     def keep_valid(m: re.Match) -> str:
         nums = [int(x) for x in m.group(1).split(",")]
         valid = [n for n in nums if n in by_n]
+        invalid.extend(n for n in nums if n not in by_n)
         cited.extend(n for n in valid if n not in cited)
         return "".join(f"[{n}]" for n in valid)  # invalid numbers are dropped
 
     answer = CITATION.sub(keep_valid, draft).replace(cfg.NOT_IN_PAPERS, "").strip()
     sources = [by_n[n] for n in sorted(cited)]
-    return _finish(state, answer, "answered", sources, start)
+    return _finish(state, answer, "answered", sources, start, {"valid": sorted(cited), "invalid": invalid})
 
 
 def no_results(state: RAGState) -> dict:
-    return _finish(state, cfg.NOT_IN_PAPERS_REPLY, "no_results", [], time.perf_counter())
+    return _finish(state, cfg.NOT_IN_PAPERS_REPLY, "no_results", [], time.perf_counter(), None)
 
 
-def _finish(state: RAGState, answer: str, status: str, sources: list[dict], start: float) -> dict:
+def _finish(state: RAGState, answer: str, status: str, sources: list[dict], start: float,
+            citations: dict | None) -> dict:
     """Save only what the next turn needs: the answer, cited sources (metadata), active papers.
     Candidates/context are cleared so the stored checkpoint stays small."""
     active = list(dict.fromkeys(s["paper_id"] for s in sources)) or state.get("active_paper_ids", [])
-    return {
-        "messages": [AIMessage(answer)],
+    source_meta = [
+        {k: s.get(k) for k in ("n", "paper_id", "title", "section_path", "page", "chunk_type", "image_path", "chunk_id")}
+        for s in sources
+    ]
+    timings = _timed(state, "check", start)
+    trace_id = state.get("trace_id")
+    tracing.update(
+        trace_id,
+        answer=answer,
+        status=status,
+        citations=citations,
+        timings=timings,
+        total_seconds=round(sum(timings.values()), 2),
+    )
+    # Each answer carries its own sources and debug info (metadata only, never chunk text),
+    # so a UI can show them under every answer in the history, not just the latest one.
+    debug = {
         "status": status,
-        "sources": [
-            {k: s.get(k) for k in ("n", "paper_id", "title", "section_path", "page", "chunk_type", "image_path", "chunk_id")}
-            for s in sources
+        "trace_id": trace_id,
+        "standalone_query": state.get("standalone_query", ""),
+        "hints": state.get("hints", {}),
+        "timings": timings,
+        "context": [
+            {k: c.get(k) for k in ("n", "paper_id", "chunk_type", "section_path", "page", "score", "ranks")}
+            for c in state.get("context", [])
         ],
+    }
+    return {
+        "messages": [AIMessage(answer, additional_kwargs={"sources": source_meta, "debug": debug})],
+        "status": status,
+        "sources": source_meta,
         "active_paper_ids": active,
         "candidates": [],
         "draft": "",
-        "timings": _timed(state, "check", start),
+        "timings": timings,
     }

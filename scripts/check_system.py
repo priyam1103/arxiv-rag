@@ -227,9 +227,30 @@ def check_answers() -> None:
             # e) no chunk text saved in the chat state
             leaked = any("text" in c for c in s.get("context", []) + s.get("candidates", []))
             check("answers", "no chunk text stored in Postgres state", not leaked)
+            # f) a full trace was stored for the question
+            from arxiv_rag.query import tracing
+
+            tr = tracing.get(s["trace_id"]) if s.get("trace_id") else None
+            complete = bool(tr) and all(tr.get(k) for k in ("hints", "legs", "fused", "context", "prompt", "answer", "timings"))
+            check("answers", "full trace stored (legs, fusion, context, prompt, answer)", complete,
+                  f"legs: {list(tr['legs']) if tr else '-'}")
+
+            # g) the question ran with the active saved settings
+            from arxiv_rag.query import settings as rag_settings
+
+            active = rag_settings.load_active()["_version"]
+            used = (tr or {}).get("settings", {}).get("_version")
+            check("answers", "question used the active saved settings", used == active, f"version {used} (active {active})")
         finally:
             for t in threads:
                 saver.delete_thread(t)
+            try:
+                from arxiv_rag.query import tracing
+
+                with tracing.pool().connection() as conn:
+                    conn.execute("delete from query_traces where thread_id = any(%s)", (threads,))
+            except Exception:
+                pass
 
 
 # --- 8 · GPU ---------------------------------------------------------------------------------

@@ -28,9 +28,9 @@ EMBED_CACHE_DIR = DATA_DIR / "embeddings" / EMBED_TAG
 QUERY_INSTRUCTION = "Given a question about research papers, retrieve passages that answer the question"
 
 
-def format_query(question: str) -> str:
+def format_query(question: str, instruction: str | None = None) -> str:
     """Qwen3-Embedding expects queries (not documents) in this instruction format."""
-    return f"Instruct: {QUERY_INSTRUCTION}\nQuery: {question}"
+    return f"Instruct: {instruction or QUERY_INSTRUCTION}\nQuery: {question}"
 
 
 def embed_dense(
@@ -70,9 +70,11 @@ QUERY_NUM_CTX = 512  # questions are short; at 512 the model takes ~2.6 GB and f
 QUERY_KEEP_ALIVE = "30m"
 
 
-def embed_queries(queries: list[str]) -> np.ndarray:
+def embed_queries(queries: list[str], instruction: str | None = None) -> np.ndarray:
     """Dense vectors for questions (instruction-prefixed), sized to stay resident on the GPU."""
-    return embed_dense([format_query(q) for q in queries], num_ctx=QUERY_NUM_CTX, keep_alive=QUERY_KEEP_ALIVE)
+    return embed_dense(
+        [format_query(q, instruction) for q in queries], num_ctx=QUERY_NUM_CTX, keep_alive=QUERY_KEEP_ALIVE
+    )
 
 
 @lru_cache(maxsize=1)

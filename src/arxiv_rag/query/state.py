@@ -23,3 +23,5 @@ class RAGState(MessagesState):
     sources: list[dict]  # step 6: sources actually cited, for the reply
     active_paper_ids: list[str]  # papers this chat is about, so "it" resolves next turn
     timings: dict[str, float]  # seconds per step, this turn
+    trace_id: str  # row in query_traces holding the full trace of this turn
+    settings: dict[str, Any]  # system settings in effect for this turn (from the Settings tab)

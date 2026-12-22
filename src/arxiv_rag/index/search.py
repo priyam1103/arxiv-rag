@@ -49,12 +49,17 @@ def build_legs(
     paper_ids: list[str] | None = None,
     figures: bool = False,
     extra_queries: list[str] | None = None,
+    limits: dict[str, int] | None = None,
+    hnsw_ef: int | None = None,
+    instruction: str | None = None,
 ) -> list[Leg]:
     """The searches to run for one question. `extra_queries` (e.g. a condensed
-    follow-up) get their own dense and BM25 legs."""
-    params = qm.SearchParams(hnsw_ef=HNSW_EF)
+    follow-up) get their own dense and BM25 legs. limits/hnsw_ef/instruction come
+    from the saved system settings; the module constants are the defaults."""
+    lim = {**LEG_LIMITS, **(limits or {})}
+    params = qm.SearchParams(hnsw_ef=hnsw_ef or HNSW_EF)
     queries = [question, *(extra_queries or [])]
-    dense_vecs = embed_queries(queries)
+    dense_vecs = embed_queries(queries, instruction=instruction)
 
     def with_filter(*conds: qm.FieldCondition) -> qm.Filter | None:
         must = list(hard_filter.must or []) if hard_filter else []
@@ -66,19 +71,19 @@ def build_legs(
         suffix = "" if i == 0 else f"_{i}"
         idx, val = embed_sparse_query(q)
         legs.append(Leg(f"dense{suffix}", qm.QueryRequest(
-            query=vec.tolist(), using=DENSE, limit=LEG_LIMITS["dense"], filter=with_filter(),
+            query=vec.tolist(), using=DENSE, limit=lim["dense"], filter=with_filter(),
             params=params, with_payload=True)))
         legs.append(Leg(f"bm25{suffix}", qm.QueryRequest(
-            query=qm.SparseVector(indices=idx, values=val), using=SPARSE, limit=LEG_LIMITS["bm25"],
+            query=qm.SparseVector(indices=idx, values=val), using=SPARSE, limit=lim["bm25"],
             filter=with_filter(), with_payload=True)))
     if paper_ids:
         legs.append(Leg("paper", qm.QueryRequest(
-            query=dense_vecs[-1].tolist(), using=DENSE, limit=LEG_LIMITS["paper"],
+            query=dense_vecs[-1].tolist(), using=DENSE, limit=lim["paper"],
             filter=with_filter(qm.FieldCondition(key="paper_id", match=qm.MatchAny(any=paper_ids))),
             params=params, with_payload=True)))
     if figures:
         legs.append(Leg("figures", qm.QueryRequest(
-            query=dense_vecs[-1].tolist(), using=DENSE, limit=LEG_LIMITS["figures"],
+            query=dense_vecs[-1].tolist(), using=DENSE, limit=lim["figures"],
             filter=with_filter(qm.FieldCondition(key="chunk_type", match=qm.MatchAny(any=["figure", "table"]))),
             params=params, with_payload=True)))
     return legs
@@ -90,19 +95,45 @@ def run_legs(client: QdrantClient, legs: list[Leg], collection: str = ALIAS) -> 
     return {leg.name: r.points for leg, r in zip(legs, responses)}
 
 
-def _weight(leg: str) -> float:
-    return LEG_WEIGHTS.get(leg.split("_")[0], 1.0)
+def _weight(leg: str, weights: dict[str, float] | None = None) -> float:
+    """Weight of a leg; condensed-query legs ('dense_1') share their base leg's weight."""
+    return {**LEG_WEIGHTS, **(weights or {})}.get(leg.split("_")[0], 1.0)
 
 
-def fuse_rrf(results: dict[str, list[qm.ScoredPoint]], k: int = RRF_K, limit: int = 50) -> list[Candidate]:
-    """Reciprocal Rank Fusion in Python, keeping every candidate's per-leg rank."""
+FUSION_METHODS = ("rrf", "dense_only", "bm25_only")
+
+
+def fuse(
+    results: dict[str, list[qm.ScoredPoint]],
+    k: int = RRF_K,
+    weights: dict[str, float] | None = None,
+    method: str = "rrf",
+    limit: int = 50,
+) -> list[Candidate]:
+    """Merge the legs' ranked lists, keeping every candidate's per-leg rank.
+
+    rrf        sum over legs of weight / (k + rank)
+    dense_only only dense legs count (the others are still recorded as ranks)
+    bm25_only  only BM25 legs count
+    """
+    counted = {
+        "rrf": lambda leg: True,
+        "dense_only": lambda leg: leg.split("_")[0] in ("dense", "paper", "figures"),
+        "bm25_only": lambda leg: leg.split("_")[0] == "bm25",
+    }[method]
     fused: dict[str, Candidate] = {}
     for leg, points in results.items():
         for rank, p in enumerate(points, start=1):
             c = fused.setdefault(str(p.id), Candidate(point_id=str(p.id), payload=p.payload or {}))
             c.ranks[leg] = rank
-            c.score += _weight(leg) / (k + rank)
-    return sorted(fused.values(), key=lambda c: -c.score)[:limit]
+            if counted(leg):
+                c.score += _weight(leg, weights) / (k + rank)
+    return sorted((c for c in fused.values() if c.score > 0), key=lambda c: -c.score)[:limit]
+
+
+def fuse_rrf(results: dict[str, list[qm.ScoredPoint]], k: int = RRF_K, limit: int = 50) -> list[Candidate]:
+    """Default RRF fusion (kept for existing callers)."""
+    return fuse(results, k=k, limit=limit)
 
 
 def hybrid_search(

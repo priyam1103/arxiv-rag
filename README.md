@@ -129,9 +129,30 @@ docker compose up -d qdrant postgres
 uv run scripts/ask.py "How does ENCORE keep the query private?"
 uv run scripts/ask.py --chat my-chat "Does it work for images too?"   # follow-up, same chat
 uv run scripts/ask.py --debug "..."                                   # show context + per-leg ranks
+uv run streamlit run app.py               # chat UI at http://localhost:8501
 uv run scripts/check_system.py            # 32 health checks incl. test questions (~20 s)
 uv run scripts/check_system.py --quick    # services, data, Qdrant, search only (no LLM)
 ```
+
+**Chat UI** (`app.py`, Streamlit): streamed answers, chat list and follow-ups (stored in Postgres,
+shared with `ask.py --chat`), sources with arXiv links, cited figure images shown inline, and a
+"How this answer was made" panel with hints, step timings and per-leg ranks of every source.
+
+**Traces** (`pages/1_Traces.py`, table `query_traces` in Postgres): every question gets a full
+trace, written step by step: hints and follow-up rewrite, each search leg's results (rank,
+Qdrant score, paper, section), the fused list with each leg's RRF contribution, rerank
+(empty until a reranker exists), the context chunks plus skipped candidates with reasons, the
+exact prompt, raw and final answer, citation check, settings and timings. Open it from the
+sidebar or "View full trace" under any answer.
+
+**Settings** (`pages/2_Settings.py`, table `rag_settings`): all tunable parameters in one place.
+Search & fusion (method rrf / dense_only / bm25_only, k, leg weights, results per leg, candidates
+kept, hnsw_ef, paper/figure legs on or off, query instruction), follow-up rewriting (on/off,
+history length, prompt), context (chunks, tokens, per-paper cap and when it applies) and
+answering (model, temperature, context window, thinking mode, answer prompt). Every save is a
+new version and becomes active; the next question uses it, no restart. Earlier versions can be
+re-activated, and each trace records the version it ran with. Pipeline code changes are picked up by the
+running app automatically (no restart needed after the first one).
 
 Measured on the RTX 3060 with both models resident: about 7 s per answer, first words after
 about 3 s; search 0.1-0.2 s. Query embeddings load qwen3-embedding:4b with a 512-token context
