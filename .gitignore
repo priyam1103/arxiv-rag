@@ -16,3 +16,5 @@ qdrant_storage/
 results/chunk_viewer.html
 results/manual/**/*.pdf
 results/*.log
+postgres_data/
+.env

@@ -99,3 +99,41 @@ for qwen3-embedding:4b, so about 2 hours for 1,000 papers. Re-runs reuse the dis
 
 - **Disk cache:** `data/embeddings/qwen3e4b/<paper_id>.npz` keeps full dense vectors, so any
   collection can be rebuilt in seconds without re-embedding.
+
+## Query pipeline (in design)
+
+A LangGraph graph; one question's path:
+
+0. **Load chat**: `PostgresSaver` checkpointer loads the thread (messages, active papers)
+1. **Understand**: regex hints (arXiv ID, Fig/Table, year, paper title); LLM condensation only for follow-ups
+2. **Hybrid search**: dense + BM25 legs, plus soft scoped legs (named paper, figures/tables) when detected
+3. **Rerank**: cross-encoder over ~50 candidates
+4. **Build context**: ~8 chunks / ~5k tokens, per-paper cap, grouped by paper; figure PNG when asked
+5. **Generate**: gemma4:12b with numbered sources `[n]`, streamed; below the evidence threshold reply "not in the papers"
+6. **Check**: citations point to real sources (entailment check later)
+7. **Reply**: answer + sources + figures
+8. **Save**: messages, cited chunk IDs and active papers to PostgreSQL (never chunk text)
+
+**Decided (2026-12-22):**
+- **PostgreSQL** for chats, users and LangGraph state (replaces the SQLite idea)
+- **Fusion in Python**: Qdrant runs each leg; our code merges with RRF (k=60 to start, per-leg
+  weights) and keeps every chunk's per-leg rank, so dense-only, BM25-only, weighted and
+  score-based fusion are one setting away
+
+Research behind the design: `reports/RAG query pipeline methods.md`.
+
+**Baseline built** (`src/arxiv_rag/query/`, no reranker yet):
+
+```bash
+docker compose up -d qdrant postgres
+uv run scripts/ask.py "How does ENCORE keep the query private?"
+uv run scripts/ask.py --chat my-chat "Does it work for images too?"   # follow-up, same chat
+uv run scripts/ask.py --debug "..."                                   # show context + per-leg ranks
+uv run scripts/check_system.py            # 32 health checks incl. test questions (~20 s)
+uv run scripts/check_system.py --quick    # services, data, Qdrant, search only (no LLM)
+```
+
+Measured on the RTX 3060 with both models resident: about 7 s per answer, first words after
+about 3 s; search 0.1-0.2 s. Query embeddings load qwen3-embedding:4b with a 512-token context
+(about 2.6 GB) so it fits beside gemma4:12b; with the default context Ollama swapped the two
+models on every question (first words after about 9-13 s).

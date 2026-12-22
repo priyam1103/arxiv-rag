@@ -11,6 +11,20 @@ services:
       - ./qdrant_storage:/qdrant/storage
     restart: unless-stopped
 
+  # Application database: chats, users, LangGraph conversation state (checkpoints).
+  # Local development credentials only; override with POSTGRES_PASSWORD in a .env file.
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: arxiv_rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-arxiv_rag_dev}
+      POSTGRES_DB: arxiv_rag
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres_data:/var/lib/postgresql
+    restart: unless-stopped
+
   # GROBID, from the parsing experiment (not used: Docling was chosen).
   # Only starts when asked for: `docker compose --profile grobid up -d grobid`.
   # The lfoppiano/grobid image is the lighter CPU-only build; check the current

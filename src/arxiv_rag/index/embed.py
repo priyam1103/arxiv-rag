@@ -33,14 +33,28 @@ def format_query(question: str) -> str:
     return f"Instruct: {QUERY_INSTRUCTION}\nQuery: {question}"
 
 
-def embed_dense(texts: list[str], batch_size: int = 16) -> np.ndarray:
-    """Embed texts with Ollama. Returns float32 array of shape (n, DENSE_DIM), L2-normalised."""
+def embed_dense(
+    texts: list[str],
+    batch_size: int = 16,
+    num_ctx: int | None = None,
+    keep_alive: str | None = None,
+) -> np.ndarray:
+    """Embed texts with Ollama. Returns float32 array of shape (n, DENSE_DIM), L2-normalised.
+
+    num_ctx: context window to load the model with. Queries use a small one (see
+    embed_queries) so the embedding model fits on the GPU next to gemma4:12b.
+    """
     out: list[list[float]] = []
     for i in range(0, len(texts), batch_size):
+        body: dict = {"model": EMBED_MODEL, "input": texts[i : i + batch_size], "truncate": False}
+        if num_ctx:
+            body["options"] = {"num_ctx": num_ctx}
+        if keep_alive:
+            body["keep_alive"] = keep_alive
         resp = requests.post(
             f"{OLLAMA_URL}/api/embed",
             # truncate=False: fail loudly instead of silently cutting a too-long input
-            json={"model": EMBED_MODEL, "input": texts[i : i + batch_size], "truncate": False},
+            json=body,
             timeout=600,
         )
         resp.raise_for_status()
@@ -50,6 +64,15 @@ def embed_dense(texts: list[str], batch_size: int = 16) -> np.ndarray:
         raise ValueError(f"expected {DENSE_DIM} dims, got {arr.shape[1]}")
     arr /= np.linalg.norm(arr, axis=1, keepdims=True)  # Ollama already normalises; be sure
     return arr
+
+
+QUERY_NUM_CTX = 512  # questions are short; at 512 the model takes ~2.6 GB and fits beside gemma4:12b
+QUERY_KEEP_ALIVE = "30m"
+
+
+def embed_queries(queries: list[str]) -> np.ndarray:
+    """Dense vectors for questions (instruction-prefixed), sized to stay resident on the GPU."""
+    return embed_dense([format_query(q) for q in queries], num_ctx=QUERY_NUM_CTX, keep_alive=QUERY_KEEP_ALIVE)
 
 
 @lru_cache(maxsize=1)
