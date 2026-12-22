@@ -25,6 +25,19 @@ services:
       - ./postgres_data:/var/lib/postgresql
     restart: unless-stopped
 
+  # Cache + job queue: answer cache (two tiers), index version counter, upload jobs (RQ).
+  # Eviction is volatile-lru: only keys with an expiry (cache entries) are ever evicted,
+  # never the job queue or the index version. Data persists in ./redis_data (append-only file).
+  # Bound to localhost only (no password in local development).
+  redis:
+    image: redis:8.0-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "volatile-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - ./redis_data:/data
+    restart: unless-stopped
+
   # GROBID, from the parsing experiment (not used: Docling was chosen).
   # Only starts when asked for: `docker compose --profile grobid up -d grobid`.
   # The lfoppiano/grobid image is the lighter CPU-only build; check the current

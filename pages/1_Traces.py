@@ -56,6 +56,16 @@ st.markdown(
 )
 if t["error"]:
     st.error(t["error"])
+cache_info = t.get("cache") or {}
+if cache_info:
+    hit = next((tier for tier in ("tier1", "tier2") if cache_info.get(tier) == "hit"), None)
+    msg = (f"**Answer cache:** tier 1 `{cache_info.get('tier1')}` · tier 2 `{cache_info.get('tier2')}`"
+           + (" · waited for an identical question" if cache_info.get("waited") else ""))
+    if hit:
+        st.info(msg + f" → served from the cache"
+                + (f" ([original trace](/Traces?trace_id={cache_info['from_trace']}))" if cache_info.get("from_trace") else ""))
+    else:
+        st.caption(msg)
 
 tabs = st.tabs(["1 · Question", "2 · Search legs", "2b · Fusion", "3 · Rerank", "4 · Context",
                 "5 · Prompt & answer", "Settings & timings"])

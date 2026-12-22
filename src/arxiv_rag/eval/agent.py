@@ -75,7 +75,9 @@ def _first_rank(ids: list[str], gold: set[str]) -> int | None:
 
 def run_question(app, q: dict, run_id: str, overrides: dict | None = None) -> Result:
     thread_id = f"eval-{run_id}-{q['id']}"
-    config = {"configurable": {"thread_id": thread_id, "settings_overrides": overrides or {}}}
+    # The answer cache is always off in evals: they must measure the pipeline, not the cache.
+    config = {"configurable": {"thread_id": thread_id,
+                               "settings_overrides": {**(overrides or {}), "answer_cache_enabled": False}}}
     start = time.perf_counter()
     app.invoke({"messages": [HumanMessage(q["question"])]}, config)
     seconds = time.perf_counter() - start

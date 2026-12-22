@@ -17,6 +17,7 @@ from langchain_ollama import ChatOllama
 from qdrant_client import QdrantClient
 from qdrant_client import models as qm
 
+from arxiv_rag import cache
 from arxiv_rag.index import ALIAS
 from arxiv_rag.index.embed import EMBED_MODEL
 from arxiv_rag.index.search import _weight, build_legs, fuse, run_legs
@@ -302,6 +303,97 @@ def has_evidence(state: RAGState) -> str:
     return "generate"
 
 
+# --- Answer cache (Redis, see arxiv_rag.cache) ---------------------------------------------
+
+
+def _reranker_name(s: dict) -> str | None:
+    from arxiv_rag.rerank import MODEL_NAME
+
+    return MODEL_NAME if s.get("reranker_enabled") else None
+
+
+def _public(info: dict) -> dict:
+    """Cache info for traces / the UI: no answer body, short keys."""
+    return {k: (v[:20] + "…" if k.endswith("_key") and v else v) for k, v in info.items() if k != "entry"}
+
+
+def cache_t1(state: RAGState) -> dict:
+    """Tier 1, before search: the same question with the same settings and the same papers
+    (index version) -> reuse the answer. Follow-ups skip it: their words depend on the chat."""
+    start = time.perf_counter()
+    s = state["settings"]
+    info: dict = {"tier1": "skip", "tier2": "skip"}
+    if s["answer_cache_enabled"] and not state["hints"].get("follow_up"):
+        key = cache.tier1_key(state["question"], s, EMBED_MODEL, _reranker_name(s))
+        hit = cache.get(key)
+        info.update(t1_key=key, tier1="hit" if hit else ("miss" if key else "unavailable"))
+        if hit:
+            info["entry"] = hit
+    tracing.update(state.get("trace_id"), cache=_public(info))
+    return {"cache": info, "timings": _timed(state, "cache_t1", start)}
+
+
+def after_cache_t1(state: RAGState) -> str:
+    return "cached_reply" if state["cache"].get("entry") else "search"
+
+
+def cache_t2(state: RAGState) -> dict:
+    """Tier 2, after rerank: key = question sent to the LLM + generation settings + a hash of
+    each numbered source exactly as it would appear in the prompt. New, deleted or re-parsed
+    papers change the sources, so they can never hit an old answer."""
+    start = time.perf_counter()
+    s = state["settings"]
+    info = {k: v for k, v in (state.get("cache") or {}).items() if k != "entry"}
+    if not s["answer_cache_enabled"]:
+        return {"cache": {**info, "tier2": "skip"}}
+    context = state["context"]
+    points = qdrant().retrieve(ALIAS, ids=[c["point_id"] for c in context], with_payload=["text"])
+    text_by_id = {str(p.id): p.payload.get("text", "") for p in points}
+    sources = [cache.text_hash(_source_block(c, text_by_id.get(c["point_id"], ""))) for c in context]
+    key = cache.tier2_key(state.get("standalone_query") or state["question"], s, ANSWER_USER, sources)
+    hit = cache.get(key)
+    if not hit:
+        if cache.acquire(key):
+            info["lock"] = True  # we generate; released when the answer is stored
+        else:  # an identical question is being answered right now: wait for its answer
+            hit = cache.wait_for(key)
+            info["waited"] = True
+    info.update(t2_key=key, tier2="hit" if hit else "miss")
+    if hit:
+        info["entry"] = hit
+    tracing.update(state.get("trace_id"), cache=_public(info))
+    return {"cache": info, "timings": _timed(state, "cache_t2", start)}
+
+
+def after_cache_t2(state: RAGState) -> str:
+    return "cached_reply" if state["cache"].get("entry") else "generate"
+
+
+def cached_reply(state: RAGState) -> dict:
+    """Serve a cached answer (sources and citations as they were when it was generated)."""
+    start = time.perf_counter()
+    entry = state["cache"]["entry"]
+    info = {**_public(state["cache"]), "from_trace": entry.get("trace_id")}
+    return _finish(state, entry["answer"], entry["status"], entry.get("sources", []), start,
+                   entry.get("citations"), cache_info=info)
+
+
+def _store_in_cache(state: RAGState, answer: str, status: str, source_meta: list[dict],
+                    citations: dict | None, trace_id: str | None) -> None:
+    s = state.get("settings") or {}
+    info = state.get("cache") or {}
+    try:
+        if s.get("answer_cache_enabled") and (info.get("t1_key") or info.get("t2_key")):
+            ttl = 3600 * (s["cache_ttl_hours"] if status == "answered" else s["cache_refusal_ttl_hours"])
+            papers = [c["paper_id"] for c in state.get("context") or []]
+            cache.put([info.get("t1_key"), info.get("t2_key")],
+                      {"question": state.get("question"), "answer": answer, "status": status, "sources": source_meta, "citations": citations,
+                       "trace_id": trace_id}, ttl, papers)
+    finally:
+        if info.get("lock"):
+            cache.release(info.get("t2_key"))
+
+
 # --- 5 · Generate -------------------------------------------------------------------
 
 
@@ -363,7 +455,7 @@ def no_results(state: RAGState) -> dict:
 
 
 def _finish(state: RAGState, answer: str, status: str, sources: list[dict], start: float,
-            citations: dict | None) -> dict:
+            citations: dict | None, cache_info: dict | None = None) -> dict:
     """Save only what the next turn needs: the answer, cited sources (metadata), active papers.
     Candidates/context are cleared so the stored checkpoint stays small."""
     active = list(dict.fromkeys(s["paper_id"] for s in sources)) or state.get("active_paper_ids", [])
@@ -371,8 +463,11 @@ def _finish(state: RAGState, answer: str, status: str, sources: list[dict], star
         {k: s.get(k) for k in ("n", "paper_id", "title", "section_path", "page", "chunk_type", "image_path", "chunk_id")}
         for s in sources
     ]
-    timings = _timed(state, "check", start)
+    timings = _timed(state, "cached_reply" if cache_info else "check", start)
     trace_id = state.get("trace_id")
+    if cache_info is None:  # a fresh answer: store it for next time
+        _store_in_cache(state, answer, status, source_meta, citations, trace_id)
+        cache_info = _public(state.get("cache") or {})
     tracing.update(
         trace_id,
         answer=answer,
@@ -380,6 +475,7 @@ def _finish(state: RAGState, answer: str, status: str, sources: list[dict], star
         citations=citations,
         timings=timings,
         total_seconds=round(sum(timings.values()), 2),
+        cache=cache_info,
     )
     # Each answer carries its own sources and debug info (metadata only, never chunk text),
     # so a UI can show them under every answer in the history, not just the latest one.
@@ -389,6 +485,7 @@ def _finish(state: RAGState, answer: str, status: str, sources: list[dict], star
         "standalone_query": state.get("standalone_query", ""),
         "hints": state.get("hints", {}),
         "timings": timings,
+        "cache": cache_info,
         "context": [
             {k: c.get(k) for k in ("n", "paper_id", "chunk_type", "section_path", "page", "score", "ranks",
                                    "rerank_score", "fused_rank")}
@@ -403,4 +500,5 @@ def _finish(state: RAGState, answer: str, status: str, sources: list[dict], star
         "candidates": [],
         "draft": "",
         "timings": timings,
+        "cache": {},
     }

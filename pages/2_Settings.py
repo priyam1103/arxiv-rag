@@ -139,6 +139,14 @@ with st.form("settings"):
             "Answer prompt (system)", current["answer_system_prompt"], height=260,
             help=f"Keep the rule that tells the model to reply exactly {NOT_IN_PAPERS} when the sources "
                  f"don't answer; the app relies on it to show the 'not in the papers' message.")
+        st.markdown("**Answer cache** (Redis): repeated questions skip the LLM. Changing any other setting, "
+                    "or adding/deleting papers, never serves an old answer.")
+        cc = st.columns(3)
+        new["answer_cache_enabled"] = cc[0].checkbox("Answer cache on", current["answer_cache_enabled"])
+        new["cache_ttl_hours"] = cc[1].number_input("Keep answers (hours)", 1, 24 * 90, current["cache_ttl_hours"])
+        new["cache_refusal_ttl_hours"] = cc[2].number_input(
+            "Keep 'not in the papers' (hours)", 1, 24 * 90, current["cache_refusal_ttl_hours"],
+            help="Shorter: a newly added paper may answer the question.")
 
     note = st.text_input("Note for this version (optional)", placeholder="e.g. dense weight 1.5, k=20")
     saved = st.form_submit_button("💾 Save settings", type="primary")

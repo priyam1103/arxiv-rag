@@ -61,6 +61,10 @@ DEFAULTS: dict[str, Any] = {
     "llm_num_ctx": cfg.LLM_NUM_CTX,
     "llm_reasoning": False,
     "answer_system_prompt": ANSWER_SYSTEM,
+    # Answer cache (Redis, see arxiv_rag.cache): these three never invalidate cached answers
+    "answer_cache_enabled": True,
+    "cache_ttl_hours": 168,  # answers kept 7 days
+    "cache_refusal_ttl_hours": 24,  # "not in the papers" kept 1 day: a new paper may answer it
 }
 
 SCHEMA = """

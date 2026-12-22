@@ -27,6 +27,8 @@ st.set_page_config(page_title="arXiv RAG", page_icon="📄", layout="wide")
 
 STEP_LABELS = {
     "understand": "Understanding the question",
+    "cache_t1": "Checking the answer cache",
+    "cache_t2": "Checking the answer cache for these sources",
     "search": "Searching the papers",
     "rerank": "Reranking the best matches",
     "build_context": "Choosing sources",
@@ -44,7 +46,7 @@ PIPELINE_MODULES = [  # reloaded in dependency order when the code changes
     "arxiv_rag.index.embed", "arxiv_rag.index.search",
     "arxiv_rag.query.config", "arxiv_rag.query.prompts", "arxiv_rag.query.papers",
     "arxiv_rag.query.tracing", "arxiv_rag.query.settings", "arxiv_rag.query.state",
-    "arxiv_rag.query.nodes", "arxiv_rag.query.graph",
+    "arxiv_rag.cache", "arxiv_rag.query.nodes", "arxiv_rag.query.graph",
 ]
 
 
@@ -131,6 +133,11 @@ def render_sources(sources: list[dict]) -> None:
 def render_debug(debug: dict) -> None:
     if not debug:
         return
+    cache_info = debug.get("cache") or {}
+    hit = next((tier for tier in ("tier1", "tier2") if cache_info.get(tier) == "hit"), None)
+    if hit:
+        st.caption(f"⚡ From the answer cache ({'tier 1: same question' if hit == 'tier1' else 'tier 2: same question and sources'})"
+                   + (f" · [original trace](/Traces?trace_id={cache_info['from_trace']})" if cache_info.get("from_trace") else ""))
     if debug.get("trace_id"):
         st.markdown(f"[🔎 View full trace: search legs, fusion, context, prompt](/Traces?trace_id={debug['trace_id']})")
     with st.expander("How this answer was made"):
@@ -188,8 +195,12 @@ def stream_answer(thread_id: str, question: str, status) -> None:
             {"messages": [HumanMessage(question)]}, config_for(thread_id), stream_mode=["updates", "messages"]
         ):
             if mode == "updates":
-                for node in data:
-                    nxt = {"understand": "search", "search": "rerank", "rerank": "build_context", "build_context": "generate",
+                for node, update in data.items():
+                    if node == "cached_reply":  # served from the answer cache: show it at once
+                        yield update["messages"][-1].content
+                        continue
+                    nxt = {"understand": "cache_t1", "cache_t1": "search", "search": "rerank",
+                           "rerank": "build_context", "build_context": "cache_t2", "cache_t2": "generate",
                            "generate": "check"}.get(node)
                     if nxt in STEP_LABELS:
                         status.update(label=STEP_LABELS[nxt] + "…")

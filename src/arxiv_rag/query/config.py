@@ -7,6 +7,7 @@ import os
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://arxiv_rag:arxiv_rag_dev@localhost:5432/arxiv_rag")
 QDRANT_URL = os.environ.get("QDRANT_URL", "http://localhost:6333")
+REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
 # Main LLM
 LLM_MODEL = os.environ.get("LLM_MODEL", "gemma4:12b")

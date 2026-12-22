@@ -125,7 +125,7 @@ Research behind the design: `reports/RAG query pipeline methods.md`.
 **Baseline built** (`src/arxiv_rag/query/`, no reranker yet):
 
 ```bash
-docker compose up -d qdrant postgres
+docker compose up -d qdrant postgres redis
 uv run scripts/ask.py "How does ENCORE keep the query private?"
 uv run scripts/ask.py --chat my-chat "Does it work for images too?"   # follow-up, same chat
 uv run scripts/ask.py --debug "..."                                   # show context + per-leg ranks
@@ -187,6 +187,37 @@ evidence gate; 0 invalid citations in both. The one unanswerable question that g
 number of GPUs used to train Llama 3", best rerank score 0.93) is close to text in the papers.
 Caution: the questions were written by an LLM from single chunks, so they share wording with their
 gold chunk, which favours BM25; dense retrieval should be re-checked on reviewed, paraphrased questions.
+
+**Answer cache** (`src/arxiv_rag/cache/`, Redis 8 in Docker): repeated questions skip the LLM.
+
+| Tier | Checked | Key | Hit costs |
+|---|---|---|---|
+| 1 | right after understanding the question (not for follow-ups) | normalised question + all settings + `index:version` | ~0.01 s |
+| 2 | after rerank, before `generate` | question sent to the LLM + generation settings + hash of every numbered source as it appears in the prompt | ~1.2 s (search + rerank, no LLM) |
+
+Papers changing never serves an old answer:
+- Tier 2 contains the sources themselves, so a deleted paper, a new paper that ranks into the
+  context, or a re-parsed chunk all change the key.
+- Tier 1 includes `index:version`, which ingest and delete raise with `cache.bump_index_version()`.
+- `cache.purge_paper(id)` also removes a deleted paper's cached answers right away, through the reverse
+  index `paper:<id>:keys`.
+- Any settings change starts fresh.
+
+Other behaviour:
+- Two identical new questions at the same time: only one generates, the other waits for its answer
+  (Redis lock).
+- Answers are kept 7 days, "not in the papers" 1 day; both are set on the Settings page, where the
+  cache can also be switched off.
+- Redis evicts only expiring keys (`volatile-lru`, 512 MB), so the job queue and the index version
+  are never evicted.
+- If Redis is down, questions are answered normally.
+- Evals always run with the cache off.
+- Hits are marked under the answer and on the Traces page, with a link to the original trace.
+
+```bash
+docker compose up -d redis
+uv run scripts/check_cache.py    # 12 end-to-end cache checks through the real graph (~1 min)
+```
 
 **Settings** (`pages/2_Settings.py`, table `rag_settings`): all tunable parameters in one place.
 Search & fusion (method rrf / dense_only / bm25_only, k, leg weights, results per leg, candidates

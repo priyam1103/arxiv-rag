@@ -25,3 +25,4 @@ class RAGState(MessagesState):
     timings: dict[str, float]  # seconds per step, this turn
     trace_id: str  # row in query_traces holding the full trace of this turn
     settings: dict[str, Any]  # system settings in effect for this turn (from the Settings tab)
+    cache: dict[str, Any]  # answer cache this turn: keys, hit tier, lock (see arxiv_rag.cache)

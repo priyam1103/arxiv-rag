@@ -45,11 +45,12 @@ create table if not exists query_traces (
     total_seconds    double precision,
     error            text
 );
+alter table query_traces add column if not exists cache jsonb;  -- {tier1, tier2: hit|miss|skip, from_trace}
 create index if not exists query_traces_thread_idx on query_traces (thread_id, created_at desc);
 create index if not exists query_traces_created_idx on query_traces (created_at desc);
 """
 
-_JSON_COLUMNS = {"hints", "legs", "fused", "rerank", "context", "skipped", "citations", "settings", "timings"}
+_JSON_COLUMNS = {"hints", "legs", "fused", "rerank", "context", "skipped", "citations", "settings", "timings", "cache"}
 
 
 @lru_cache(maxsize=1)
