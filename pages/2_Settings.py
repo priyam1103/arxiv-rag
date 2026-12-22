@@ -74,7 +74,7 @@ with st.form("settings"):
         with c1:
             new["fusion_method"] = st.selectbox(
                 "Fusion method", FUSION_METHODS, index=FUSION_METHODS.index(current["fusion_method"]),
-                help="rrf: combine all legs. dense_only / bm25_only: only those legs decide the order "
+                help="rrf: combine all legs by rank. score: combine all legs by their normalised Qdrant scores. dense_only / bm25_only: only those legs decide the order "
                      "(the others are still searched and shown in traces, for comparison).")
             new["rrf_k"] = st.number_input("RRF k", 1, 500, current["rrf_k"], help=hint("rrf_k") +
                 ". Small k rewards being #1 in one list; large k rewards agreement between lists.")

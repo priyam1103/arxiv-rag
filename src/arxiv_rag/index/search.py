@@ -34,6 +34,7 @@ class Candidate:
     payload: dict
     score: float = 0.0  # fused score
     ranks: dict[str, int] = field(default_factory=dict)  # leg -> rank (1 = top)
+    contributions: dict[str, float] = field(default_factory=dict)  # leg -> part of the fused score
 
 
 @dataclass
@@ -100,7 +101,7 @@ def _weight(leg: str, weights: dict[str, float] | None = None) -> float:
     return {**LEG_WEIGHTS, **(weights or {})}.get(leg.split("_")[0], 1.0)
 
 
-FUSION_METHODS = ("rrf", "dense_only", "bm25_only")
+FUSION_METHODS = ("rrf", "score", "dense_only", "bm25_only")
 
 
 def fuse(
@@ -112,23 +113,32 @@ def fuse(
 ) -> list[Candidate]:
     """Merge the legs' ranked lists, keeping every candidate's per-leg rank.
 
-    rrf        sum over legs of weight / (k + rank)
-    dense_only only dense legs count (the others are still recorded as ranks)
+    rrf        sum over legs of weight / (k + rank)                      (rank-based, all legs)
+    score      sum over legs of weight * min-max normalised Qdrant score  (score-based, all legs)
+    dense_only only dense legs count, RRF over them (the others are still recorded as ranks)
     bm25_only  only BM25 legs count
     """
     counted = {
         "rrf": lambda leg: True,
+        "score": lambda leg: True,
         "dense_only": lambda leg: leg.split("_")[0] in ("dense", "paper", "figures"),
         "bm25_only": lambda leg: leg.split("_")[0] == "bm25",
     }[method]
     fused: dict[str, Candidate] = {}
     for leg, points in results.items():
+        scores = [p.score for p in points]
+        lo, hi = (min(scores), max(scores)) if scores else (0.0, 0.0)
         for rank, p in enumerate(points, start=1):
             c = fused.setdefault(str(p.id), Candidate(point_id=str(p.id), payload=p.payload or {}))
             c.ranks[leg] = rank
             if counted(leg):
-                c.score += _weight(leg, weights) / (k + rank)
-    return sorted((c for c in fused.values() if c.score > 0), key=lambda c: -c.score)[:limit]
+                if method == "score":  # best in the leg -> 1, worst -> 0 (all equal -> 1)
+                    part = _weight(leg, weights) * ((p.score - lo) / (hi - lo) if hi > lo else 1.0)
+                else:
+                    part = _weight(leg, weights) / (k + rank)
+                c.contributions[leg] = part
+                c.score += part
+    return sorted((c for c in fused.values() if c.contributions), key=lambda c: -c.score)[:limit]
 
 
 def fuse_rrf(results: dict[str, list[qm.ScoredPoint]], k: int = RRF_K, limit: int = 50) -> list[Candidate]:

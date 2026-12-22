@@ -97,6 +97,12 @@ def understand(state: RAGState, config: RunnableConfig) -> dict:
     question = state["messages"][-1].content
     history = state["messages"][:-1]
     s = rag_settings.load_active()  # the system settings saved in the Settings tab
+    # Optional per-run overrides passed in the graph config (used by the eval to compare,
+    # e.g. reranker on vs off, through this same graph). Recorded in the trace.
+    overrides = (config.get("configurable") or {}).get("settings_overrides") or {}
+    if overrides:
+        version = s.pop("_version")
+        s = {**rag_settings.validate({**s, **overrides}), "_version": version, "_overrides": overrides}
     trace_id = tracing.start(config["configurable"]["thread_id"], question, settings_snapshot(s))
 
     standalone = ""
@@ -160,6 +166,7 @@ def search(state: RAGState) -> dict:
             "point_id": c.point_id,
             "score": round(c.score, 5),
             "ranks": c.ranks,
+            "contributions": {leg: round(v, 5) for leg, v in c.contributions.items()},
             # metadata only: no chunk text in the state (see state.py)
             **{k: c.payload.get(k) for k in (
                 "chunk_id", "paper_id", "title", "chunk_type", "section_path", "position",
@@ -176,13 +183,7 @@ def search(state: RAGState) -> dict:
                 "point_id": c["point_id"],
                 "rrf_score": c["score"],
                 "ranks": c["ranks"],
-                "contributions": {
-                    leg: round(_weight(leg, _weights(s)) / (s["rrf_k"] + r), 5)
-                    for leg, r in c["ranks"].items()
-                    if s["fusion_method"] == "rrf"
-                    or (s["fusion_method"] == "dense_only" and leg.split("_")[0] != "bm25")
-                    or (s["fusion_method"] == "bm25_only" and leg.split("_")[0] == "bm25")
-                },
+                "contributions": c["contributions"],
                 "chunk_id": c["chunk_id"],
                 "paper_id": c["paper_id"],
                 "chunk_type": c["chunk_type"],

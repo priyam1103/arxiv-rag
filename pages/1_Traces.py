@@ -97,7 +97,7 @@ with tabs[2]:
     table([
         {
             "fused rank": f["rank"],
-            "RRF score": f["rrf_score"],
+            "Fused score": f["rrf_score"],
             **{f"rank: {leg}": f["ranks"].get(leg) for leg in leg_names},
             **{f"+ {leg}": f["contributions"].get(leg) for leg in leg_names},
             "paper": f["paper_id"],

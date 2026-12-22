@@ -1,0 +1,28 @@
+{
+  "when": "2026-12-22 17:56",
+  "settings_version": 1,
+  "questions": 68,
+  "drafts_included": 68,
+  "configs": {
+    "Dense only": {
+      "fusion_method": "dense_only",
+      "reranker_enabled": false
+    },
+    "BM25 only": {
+      "fusion_method": "bm25_only",
+      "reranker_enabled": false
+    },
+    "Dense + BM25 (score)": {
+      "fusion_method": "score",
+      "reranker_enabled": false
+    },
+    "Dense + BM25 (RRF)": {
+      "fusion_method": "rrf",
+      "reranker_enabled": false
+    },
+    "RRF + rerank": {
+      "fusion_method": "rrf",
+      "reranker_enabled": true
+    }
+  }
+}

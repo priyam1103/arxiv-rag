@@ -130,7 +130,7 @@ uv run scripts/ask.py "How does ENCORE keep the query private?"
 uv run scripts/ask.py --chat my-chat "Does it work for images too?"   # follow-up, same chat
 uv run scripts/ask.py --debug "..."                                   # show context + per-leg ranks
 uv run streamlit run app.py               # chat UI at http://localhost:8501
-uv run scripts/check_system.py            # 32 health checks incl. test questions (~20 s)
+uv run scripts/check_system.py            # 36 health checks incl. test questions (~20 s)
 uv run scripts/check_system.py --quick    # services, data, Qdrant, search only (no LLM)
 ```
 
@@ -150,18 +150,43 @@ sidebar or "View full trace" under any answer.
 below 0.5 the answer is "not in the papers" without calling the LLM. To make room on the 12 GB
 GPU, query embeddings now run on the CPU (0.17 s per question).
 
-**Test set and retrieval evaluation**: `uv run scripts/make_testset.py` drafts questions from chunks
-with gemma4:12b into `eval/questions.jsonl`; review them on the app's **Test set** page; then
-`uv run scripts/eval_retrieval.py [--rerank] [--include-drafts] --label NAME` writes per-question
-results and appends to `results/eval/summary.csv`. On the 60 draft questions (unreviewed):
+**Test set**: `uv run scripts/make_testset.py` drafts questions from chunks with gemma4:12b into
+`eval/questions.jsonl`; review them on the app's **Test set** page.
 
-| | recall@50 | hit@1 | hit@5 | hit@8 | MRR@10 | s/question |
-|---|---|---|---|---|---|---|
-| fusion only | 1.00 | 0.63 | 0.97 | 0.98 | 0.77 | 0.04 |
-| + reranker, top 20 | 1.00 | **0.80** | 0.98 | **1.00** | **0.89** | 1.2 |
-| + reranker, top 50 | 1.00 | 0.80 | 0.98 | 1.00 | 0.89 | 2.6 |
+**Evaluation through the agent** (`src/arxiv_rag/eval/agent.py`): every test question is sent to the
+same compiled LangGraph app the chat uses (own thread, Postgres checkpointer, active settings), and
+the scores are read from the trace the agent stored. The eval has no search code of its own. Setting
+overrides for a run go in the graph config (`settings_overrides`) and are recorded in each trace.
+Eval chats and traces are deleted afterwards (`--keep` to inspect them on the Traces page).
+Stop the Streamlit app first: only one copy of the reranker fits on the GPU.
 
-Best rerank score: answerable questions all >= 0.99; unanswerable median 0.05 (7 of 8 below 0.5).
+```bash
+uv run scripts/eval_agent.py --include-drafts --label rerank                      # retrieval mode: paused before generate
+uv run scripts/eval_agent.py --include-drafts --mode full --label full            # whole agent incl. the answer
+uv run scripts/eval_agent.py --include-drafts --set reranker_enabled=false --label no-rerank
+uv run scripts/eval_compare.py --include-drafts      # 5 retrieval setups -> app's Eval page (bar charts)
+```
+
+The **Eval** page (`pages/4_Eval.py`) compares dense only, BM25 only, dense + BM25 with score
+fusion, dense + BM25 with RRF, and RRF + reranker: recall, precision, hit rate and MRR at any k,
+per gold chunk type, plus a per-question table where they disagree.
+
+Results on the 68 draft questions (60 answerable, 8 unanswerable; not yet reviewed), 2026-12-22:
+
+| Setup (retrieval mode) | Recall@5 | Precision@5 | Hit@1 | Hit@5 | MRR@5 | gold in context | unanswerable refused | s/q |
+|---|---|---|---|---|---|---|---|---|
+| Dense only | 0.70 | 0.23 | 0.50 | 0.82 | 0.61 | 0.87 | 0/8 | 0.23 |
+| BM25 only | 0.91 | 0.29 | 0.75 | 0.97 | 0.84 | 0.97 | 0/8 | 0.22 |
+| Dense + BM25, score fusion | 0.88 | 0.28 | 0.72 | 0.95 | 0.81 | 0.97 | 0/8 | 0.22 |
+| Dense + BM25, RRF | 0.88 | 0.29 | 0.62 | 0.97 | 0.75 | 0.97 | 0/8 | 0.22 |
+| RRF + reranker (top 20) | 0.91 | 0.28 | 0.82 | 0.98 | 0.90 | 1.00 | 7/8 | 1.21 |
+
+Full mode (answer written): reranker off 4.7 s/q, gold chunk cited in 93% of answers, 6/8
+unanswerable refused by the LLM itself; reranker on 5.6 s/q, gold cited in 97%, 7/8 refused by the
+evidence gate; 0 invalid citations in both. The one unanswerable question that gets through ("exact
+number of GPUs used to train Llama 3", best rerank score 0.93) is close to text in the papers.
+Caution: the questions were written by an LLM from single chunks, so they share wording with their
+gold chunk, which favours BM25; dense retrieval should be re-checked on reviewed, paraphrased questions.
 
 **Settings** (`pages/2_Settings.py`, table `rag_settings`): all tunable parameters in one place.
 Search & fusion (method rrf / dense_only / bm25_only, k, leg weights, results per leg, candidates
