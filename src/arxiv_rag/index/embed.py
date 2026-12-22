@@ -1,0 +1,93 @@
+"""Turning text into vectors.
+
+Dense:  qwen3-embedding:4b through Ollama (2,560 dims, normalised).
+        Documents are embedded as-is; QUERIES get an instruction prefix, as the
+        Qwen3-Embedding model card asks.
+Sparse: BM25 term weights from FastEmbed ("Qdrant/bm25"); Qdrant adds the IDF part.
+
+Dense vectors are cached on disk per paper, keyed by a hash of the exact text that
+was embedded, so re-running only embeds chunks whose text actually changed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import requests
+
+from arxiv_rag import DATA_DIR
+
+from .schema import DENSE_DIM, EMBED_MODEL, EMBED_TAG
+
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+EMBED_CACHE_DIR = DATA_DIR / "embeddings" / EMBED_TAG
+QUERY_INSTRUCTION = "Given a question about research papers, retrieve passages that answer the question"
+
+
+def format_query(question: str) -> str:
+    """Qwen3-Embedding expects queries (not documents) in this instruction format."""
+    return f"Instruct: {QUERY_INSTRUCTION}\nQuery: {question}"
+
+
+def embed_dense(texts: list[str], batch_size: int = 16) -> np.ndarray:
+    """Embed texts with Ollama. Returns float32 array of shape (n, DENSE_DIM), L2-normalised."""
+    out: list[list[float]] = []
+    for i in range(0, len(texts), batch_size):
+        resp = requests.post(
+            f"{OLLAMA_URL}/api/embed",
+            # truncate=False: fail loudly instead of silently cutting a too-long input
+            json={"model": EMBED_MODEL, "input": texts[i : i + batch_size], "truncate": False},
+            timeout=600,
+        )
+        resp.raise_for_status()
+        out.extend(resp.json()["embeddings"])
+    arr = np.asarray(out, dtype=np.float32)
+    if arr.shape[1] != DENSE_DIM:
+        raise ValueError(f"expected {DENSE_DIM} dims, got {arr.shape[1]}")
+    arr /= np.linalg.norm(arr, axis=1, keepdims=True)  # Ollama already normalises; be sure
+    return arr
+
+
+@lru_cache(maxsize=1)
+def _bm25():
+    from fastembed import SparseTextEmbedding
+
+    return SparseTextEmbedding("Qdrant/bm25")
+
+
+def embed_sparse(texts: list[str]) -> list[tuple[list[int], list[float]]]:
+    """BM25 document vectors as (indices, values) pairs."""
+    return [(e.indices.tolist(), e.values.tolist()) for e in _bm25().embed(texts)]
+
+
+def embed_sparse_query(text: str) -> tuple[list[int], list[float]]:
+    e = next(iter(_bm25().query_embed(text)))
+    return e.indices.tolist(), e.values.tolist()
+
+
+# --- disk cache ---------------------------------------------------------------
+
+
+def text_hash(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()
+
+
+def cache_path(strategy_dir: str, paper_id: str) -> Path:
+    return EMBED_CACHE_DIR / strategy_dir / f"{paper_id}.npz"
+
+
+def load_cache(path: Path) -> dict[str, np.ndarray]:
+    """{text_hash: vector} for a paper, or {} if nothing is cached yet."""
+    if not path.exists():
+        return {}
+    data = np.load(path)
+    return dict(zip(data["hashes"].tolist(), data["vectors"]))
+
+
+def save_cache(path: Path, hashes: list[str], vectors: np.ndarray) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, hashes=np.asarray(hashes), vectors=vectors.astype(np.float32))

@@ -1,0 +1,23 @@
+services:
+  # Vector database: chunks, dense + BM25 vectors, hybrid search.
+  # Data lives in ./qdrant_storage so it survives container restarts.
+  # Web UI: http://localhost:6333/dashboard
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    ports:
+      - "6333:6333"   # REST API + dashboard
+      - "6334:6334"   # gRPC
+    volumes:
+      - ./qdrant_storage:/qdrant/storage
+    restart: unless-stopped
+
+  # GROBID, from the parsing experiment (not used: Docling was chosen).
+  # Only starts when asked for: `docker compose --profile grobid up -d grobid`.
+  # The lfoppiano/grobid image is the lighter CPU-only build; check the current
+  # version at https://github.com/kermitt2/grobid/releases before pulling.
+  grobid:
+    image: lfoppiano/grobid:0.8.1
+    profiles: ["grobid"]
+    ports:
+      - "8070:8070"
+    restart: unless-stopped

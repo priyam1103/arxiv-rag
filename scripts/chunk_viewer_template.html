@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chunk Viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column of chunk cards; each card is one stored record, cut lines between them. */
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --ink: #1b1f1d; --muted: #5d6662; --line: #d9ddd9;
+  --accent: #2f6f5e; --warn: #a65a12; --warn-bg: #fbefe2;
+  --t-text: #e9ecea; --t-abstract: #dde8f3; --t-table: #f5ead3; --t-figure: #dcefe4;
+  --overlap: #fff3b0;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121513; --panel: #1b1f1d; --ink: #e7ebe8; --muted: #9aa49f; --line: #2d332f;
+  --accent: #7cc4ae; --warn: #f0b072; --warn-bg: #3a2a1a;
+  --t-text: #2a302c; --t-abstract: #22303d; --t-table: #3a3220; --t-figure: #1f3529; --overlap: #4a4220;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121513; --panel: #1b1f1d; --ink: #e7ebe8; --muted: #9aa49f; --line: #2d332f;
+  --accent: #7cc4ae; --warn: #f0b072; --warn-bg: #3a2a1a;
+  --t-text: #2a302c; --t-abstract: #22303d; --t-table: #3a3220; --t-figure: #1f3529; --overlap: #4a4220;
+  color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line);
+  padding: 12px max(16px, env(safe-area-inset-left)); display: grid; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; }
+select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); max-width: 100%; }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tabs button { font: 500 13px var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--muted); cursor: pointer; }
+.tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.summary { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); }
+.summary b { color: var(--ink); font: 500 13px var(--mono); }
+main { max-width: 960px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); display: grid; gap: 0; }
+.cut { height: 14px; display: flex; align-items: center; gap: 8px; color: var(--muted); font: 11px var(--mono); }
+.cut::before, .cut::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.pos { font: 500 12px var(--mono); color: var(--ink); }
+.pill { font: 500 11px var(--mono); padding: 1px 7px; border-radius: 99px; color: var(--ink); }
+.pill.text { background: var(--t-text); } .pill.abstract { background: var(--t-abstract); }
+.pill.table { background: var(--t-table); } .pill.figure { background: var(--t-figure); }
+.tok { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--mono); }
+.bar { width: 80px; height: 6px; background: var(--t-text); border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.path { font-size: 12px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+.flag { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); }
+.body { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; max-height: 220px; overflow: hidden; position: relative; }
+.body.open { max-height: none; }
+.body mark { background: var(--overlap); color: inherit; border-radius: 2px; }
+.body .prefix { color: var(--accent); font-family: var(--mono); font-size: 12px; }
+.actions { display: flex; gap: 12px; margin-top: 8px; }
+.actions button { font: 12px var(--sans); background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }
+.actions button:focus-visible, .tabs button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+pre.json { margin: 8px 0 0; padding: 10px; background: var(--bg); border-radius: 6px; font: 11.5px/1.45 var(--mono); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+img.fig { margin-top: 8px; max-width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.legend { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.legend mark { background: var(--overlap); color: inherit; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><h1>Chunk Viewer</h1>
+    <label for="paper" class="legend">Paper</label>
+    <select id="paper"></select>
+  </div>
+  <div class="row"><div class="tabs" id="tabs" role="group" aria-label="Strategy"></div>
+    <label class="legend"><input type="checkbox" id="showEmbed"> show embedded text (with prefix)</label>
+  </div>
+  <div class="summary" id="summary"></div>
+  <div class="legend"><span><mark>highlighted</mark> = overlap repeated from the previous chunk</span><span>dashed line = a cut between chunks</span></div>
+</header>
+<main id="list"></main>
+<script>
+const DATA = /*__DATA__*/null;
+const state = { paper: 0, strategy: DATA.strategies[DATA.strategies.length - 1], embed: false };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const LIMIT = (s) => parseInt(s.split("_").pop(), 10);
+
+DATA.papers.forEach((p, i) => { const o = document.createElement("option"); o.value = i; o.textContent = `${p.id} · ${p.title}`; $("paper").appendChild(o); });
+$("paper").onchange = (e) => { state.paper = +e.target.value; render(); };
+$("showEmbed").onchange = (e) => { state.embed = e.target.checked; render(); };
+
+function overlapLen(prev, cur) {
+  if (!prev) return 0;
+  const probe = cur.slice(0, 40);
+  if (probe.length < 20) return 0;
+  const idx = prev.lastIndexOf(probe);
+  if (idx < 0) return 0;
+  const tail = prev.slice(idx);
+  return cur.startsWith(tail) ? tail.length : 0;
+}
+
+function render() {
+  const paper = DATA.papers[state.paper];
+  $("tabs").innerHTML = "";
+  DATA.strategies.forEach((s) => {
+    const b = document.createElement("button");
+    b.textContent = s; b.setAttribute("aria-pressed", s === state.strategy);
+    b.onclick = () => { state.strategy = s; render(); };
+    $("tabs").appendChild(b);
+  });
+  const rows = paper.chunks[state.strategy] || [];
+  const toks = rows.map((r) => r.record.token_count).sort((a, b) => a - b);
+  const count = (f) => rows.filter((r) => r.flags.includes(f)).length;
+  const types = ["text", "abstract", "table", "figure"].map((t) => `${t} ${rows.filter((r) => r.record.chunk_type === t).length}`).join(" · ");
+  $("summary").innerHTML = `<span>chunks <b>${rows.length}</b></span><span>${types}</span>
+    <span>median tokens <b>${toks[Math.floor(toks.length / 2)] || 0}</b></span>
+    <span>starts mid-sentence <b>${count("starts mid-sentence")}</b></span>
+    <span>ends mid-sentence <b>${count("ends mid-sentence")}</b></span>
+    <span>spans sections <b>${count("spans sections")}</b></span>`;
+
+  const list = $("list"); list.innerHTML = "";
+  rows.forEach((row, i) => {
+    const c = row.record;
+    if (i > 0) { const cut = document.createElement("div"); cut.className = "cut"; cut.textContent = "cut"; list.appendChild(cut); }
+    const ov = c.chunk_type === "text" || c.chunk_type === "abstract" ? overlapLen(rows[i - 1]?.record.text, c.text) : 0;
+    let bodyHtml = ov ? `<mark>${esc(c.text.slice(0, ov))}</mark>${esc(c.text.slice(ov))}` : esc(c.text);
+    if (state.embed && c.embed_text !== c.text) {
+      const pre = c.embed_text.slice(0, c.embed_text.length - c.text.length);
+      bodyHtml = `<span class="prefix">${esc(pre)}</span>` + bodyHtml;
+    }
+    const pct = Math.min(100, (100 * c.token_count) / LIMIT(state.strategy));
+    const card = document.createElement("article"); card.className = "card";
+    card.innerHTML = `
+      <div class="meta"><span class="pos">#${c.position}</span><span class="pill ${c.chunk_type}">${c.chunk_type}</span>
+        <span class="tok"><span class="bar"><i style="width:${pct}%"></i></span>${c.token_count} tok</span>
+        ${c.page ? `<span>page ${c.page}</span>` : ""}
+        ${row.flags.map((f) => `<span class="flag">${f}</span>`).join("")}</div>
+      ${c.section_path.length ? `<div class="path">${c.section_path.map(esc).join(" › ")}</div>` : ""}
+      <div class="body">${bodyHtml}</div>
+      ${row.image ? `<img class="fig" src="${row.image}" alt="Figure crop for chunk ${c.position}">` : ""}
+      <div class="actions"><button data-a="expand">Expand text</button><button data-a="json">Show stored record</button></div>`;
+    card.querySelector('[data-a="expand"]').onclick = (e) => {
+      const b = card.querySelector(".body"); b.classList.toggle("open");
+      e.target.textContent = b.classList.contains("open") ? "Collapse text" : "Expand text";
+    };
+    card.querySelector('[data-a="json"]').onclick = (e) => {
+      let pre = card.querySelector("pre.json");
+      if (pre) { pre.remove(); e.target.textContent = "Show stored record"; return; }
+      pre = document.createElement("pre"); pre.className = "json";
+      pre.textContent = JSON.stringify(c, null, 2); card.appendChild(pre);
+      e.target.textContent = "Hide stored record";
+    };
+    list.appendChild(card);
+  });
+}
+render();
+</script>
+</body>
+</html>
