@@ -584,3 +584,8 @@ don't allow redistributing their text. The scripts rebuild it.
 - **Parent-child chunking** and the Docling HybridChunker against S3, measured with the same eval.
 - **Scale to ~1,000 papers** (about 2 hours of parsing and 2 hours of embedding on this GPU).
 - **Per-user uploads** in private collections.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The arXiv papers it indexes keep their
+own licenses; their text is not included in this repository.
