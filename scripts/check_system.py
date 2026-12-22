@@ -13,6 +13,8 @@ Sections:
   6. Search       hybrid search finds the right paper for known questions
   7. Answers      test questions end to end (answer, citations, follow-up, figure, refusal)
   8. GPU          both models loaded on the GPU together (no swapping)
+  9. Uploads      Redis + ingest worker, every ready upload has its row, files and Qdrant points,
+                  no upload points without a ready job (orphans)
 
 Exits with code 1 if any check fails. Test chats are deleted afterwards.
 """
@@ -110,7 +112,14 @@ def check_data() -> int:
     check("data", "every parsed paper chunked (S3)", len(chunk_files) == parsed and parsed > 0, f"{len(chunk_files)} papers, {n_chunks} chunks")
     check("data", "embedding cache per paper", cache == len(chunk_files), f"{cache}/{len(chunk_files)}")
     check("data", "figure crops saved", figures > 0, f"{figures} PNGs")
-    return n_chunks
+    # Ready uploads live in data/uploads/<id>/ and are in the same Qdrant collection.
+    from arxiv_rag.ingest.uploads import paths_for, ready_uploads
+
+    upload_chunks = sum(
+        len(paths_for(u["paper_id"]).chunks.read_text().splitlines())
+        for u in ready_uploads() if paths_for(u["paper_id"]).chunks.exists()
+    )
+    return n_chunks + upload_chunks
 
 
 # --- 4 · Qdrant ---------------------------------------------------------------------
@@ -129,7 +138,8 @@ def check_qdrant(n_chunks: int) -> None:
         return
     info = client.get_collection(ALIAS)
     check("qdrant", "collection status green", info.status.value == "green", info.status.value)
-    check("qdrant", "point count matches chunks on disk", info.points_count == n_chunks, f"{info.points_count} points vs {n_chunks} chunks")
+    check("qdrant", "point count matches chunks on disk (arXiv + ready uploads)", info.points_count == n_chunks,
+          f"{info.points_count} points vs {n_chunks} chunks")
     dense = info.config.params.vectors.get(DENSE)
     check("qdrant", f"'{DENSE}' vector: {DENSE_DIM} dims, cosine",
           bool(dense) and dense.size == DENSE_DIM and dense.distance.value == "Cosine",
@@ -174,6 +184,53 @@ def check_search() -> None:
               f"{len(cands)} candidates, {secs:.2f} s, top ranks {cands[0].ranks if cands else '-'}")
 
 
+# --- 9 · Uploads -------------------------------------------------------------------------
+
+
+def check_uploads() -> None:
+    header("9. Uploads")
+    import redis
+    from qdrant_client import QdrantClient
+    from qdrant_client import models as qm
+
+    from arxiv_rag.ingest import jobs
+    from arxiv_rag.ingest.uploads import QUEUE_NAME, paths_for, ready_uploads
+
+    try:
+        conn = redis.Redis.from_url(cfg.REDIS_URL, socket_timeout=5)
+        conn.ping()
+        check("uploads", "Redis reachable", True, cfg.REDIS_URL)
+    except Exception as exc:
+        check("uploads", "Redis reachable", False, f"{exc}; run: docker compose up -d redis")
+        return
+    from rq import Worker
+
+    workers = [w for w in Worker.all(connection=conn) if QUEUE_NAME in w.queue_names()]
+    # informational: a missing worker only delays uploads, it doesn't break chat
+    print(f"  [INFO] ingest workers running: {len(workers)}" + ("" if workers else "  (start: uv run scripts/ingest_worker.py)"))
+    rows = {r["paper_id"]: r for r in jobs.list_all()}
+    ready = {u["paper_id"] for u in ready_uploads()}
+    client = QdrantClient(url=cfg.QDRANT_URL)
+    up_filter = qm.Filter(must=[qm.FieldCondition(key="source", match=qm.MatchValue(value="upload"))])
+    in_qdrant: set[str] = set()
+    offset = None
+    while True:
+        pts, offset = client.scroll(ALIAS, scroll_filter=up_filter, limit=1000, offset=offset,
+                                    with_payload=["paper_id"], with_vectors=False)
+        in_qdrant.update(p.payload["paper_id"] for p in pts)
+        if offset is None:
+            break
+    bad_rows = sorted(p for p in ready if rows.get(p, {}).get("status") != "ready")
+    check("uploads", "every ready upload has a 'ready' job row", not bad_rows, f"{len(ready)} ready" + (f", bad: {bad_rows}" if bad_rows else ""))
+    missing_files = sorted(p for p in ready if not (paths_for(p).chunks.exists() and paths_for(p).parsed.exists()))
+    check("uploads", "every ready upload has its parsed + chunk files", not missing_files, f"missing: {missing_files}" if missing_files else "")
+    missing_pts = sorted(ready - in_qdrant)
+    check("uploads", "every ready upload is in Qdrant", not missing_pts, f"missing: {missing_pts}" if missing_pts else "")
+    orphans = sorted(in_qdrant - ready)
+    check("uploads", "no upload points without a ready upload (deletes are complete)", not orphans,
+          f"orphans: {orphans}" if orphans else "")
+
+
 # --- 7 · Answers end to end -----------------------------------------------------------------
 
 
@@ -193,7 +250,9 @@ def check_answers() -> None:
             thread = thread or f"check-{uuid.uuid4().hex[:8]}"
             threads.append(thread)
             start = time.perf_counter()
-            app.invoke({"messages": [HumanMessage(question)]}, {"configurable": {"thread_id": thread}})
+            # Answer cache off: these checks test the pipeline itself (the cache has scripts/check_cache.py).
+            app.invoke({"messages": [HumanMessage(question)]},
+                       {"configurable": {"thread_id": thread, "settings_overrides": {"answer_cache_enabled": False}}})
             return app.get_state({"configurable": {"thread_id": thread}}).values, time.perf_counter() - start
 
         try:
@@ -292,6 +351,8 @@ def main() -> None:
         check_embedding()
     if up.get("ollama") and up.get("qdrant"):
         check_search()
+    if up.get("qdrant") and up.get("postgres"):
+        check_uploads()
     if not args.quick and all(up.values()):
         check_answers()
         check_gpu()

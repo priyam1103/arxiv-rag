@@ -219,6 +219,12 @@ docker compose up -d redis
 uv run scripts/check_cache.py    # 12 end-to-end cache checks through the real graph (~1 min)
 ```
 
+**Upload your own PDFs** (`pages/5_Upload.py`, `src/arxiv_rag/ingest/`): any PDF up to 50 MB / 100 pages
+goes through the same parse → chunk → embed → index code as the arXiv papers (the batch scripts now
+call the same functions). A Redis + RQ worker (`uv run scripts/ingest_worker.py`) runs one job at a
+time, with status in the `ingest_jobs` table. Delete removes an upload's points, files and cached
+answers. Details: `docs/upload.md`.
+
 **Settings** (`pages/2_Settings.py`, table `rag_settings`): all tunable parameters in one place.
 Search & fusion (method rrf / dense_only / bm25_only, k, leg weights, results per leg, candidates
 kept, hnsw_ef, paper/figure legs on or off, query instruction), follow-up rewriting (on/off,

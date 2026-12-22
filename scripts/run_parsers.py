@@ -16,6 +16,7 @@ import statistics
 import sys
 
 from arxiv_rag import PARSED_DIR, PDF_DIR
+from arxiv_rag.ingest import parse_one
 from arxiv_rag.parsing import PARSER_NAMES, get_parser
 
 
@@ -51,8 +52,7 @@ def main() -> None:
             out = out_dir / f"{pdf.stem}.json"
             if out.exists() and not args.force:
                 continue
-            doc = parser.parse(pdf, pdf.stem)
-            doc.save(out)
+            doc = parse_one(pdf, pdf.stem, parser=parser, out=out)
             if doc.errors:
                 failures += 1
                 print(f"[{i:>3}] {pdf.stem}  ERROR {doc.errors[0][:100]}")

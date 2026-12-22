@@ -17,17 +17,16 @@ import argparse
 import json
 import time
 
-import numpy as np
 from qdrant_client import QdrantClient
-from qdrant_client import models as qm
+from run_chunking import CHUNKS_DIR
 
 from arxiv_rag import METADATA_PATH, PARSED_DIR
 from arxiv_rag.chunking import read_jsonl
-from arxiv_rag.index import DENSE, SPARSE, build_payload, collection_name, create_collection, point_alias_to, point_id
-from arxiv_rag.index.embed import cache_path, embed_dense, embed_sparse, load_cache, save_cache, text_hash
+from arxiv_rag.index import collection_name, create_collection, point_alias_to
+from arxiv_rag.index.embed import cache_path
+from arxiv_rag.ingest import index_one
+from arxiv_rag.ingest.cache_contract import bump_index_version
 from arxiv_rag.parsing import ParsedDoc
-
-from run_chunking import CHUNKS_DIR
 
 
 def main() -> None:
@@ -53,59 +52,24 @@ def main() -> None:
         chunks = read_jsonl(f)
         pid = f.stem
         parsed = ParsedDoc.load(PARSED_DIR / args.parser / f"{pid}.json")
-        texts = [c.embed_text for c in chunks]
-        hashes = [text_hash(t) for t in texts]
-
-        # dense: reuse cached vectors whose text is unchanged, embed the rest
-        t0 = time.perf_counter()
-        cache = load_cache(cache_path(args.strategy, pid))
-        missing = [i for i, h in enumerate(hashes) if h not in cache]
-        if missing:
-            new = embed_dense([texts[i] for i in missing])
-            cache.update({hashes[i]: v for i, v in zip(missing, new)})
-        dense = np.stack([cache[h] for h in hashes])
-        save_cache(cache_path(args.strategy, pid), hashes, dense)
-        embedded += len(missing)
-        reused += len(chunks) - len(missing)
-        t_dense += time.perf_counter() - t0
-
-        t0 = time.perf_counter()
-        sparse = embed_sparse(texts)
-        t_sparse += time.perf_counter() - t0
-
-        t0 = time.perf_counter()
-        points = [
-            qm.PointStruct(
-                id=point_id(c.chunk_id),
-                vector={DENSE: d.tolist(), SPARSE: qm.SparseVector(indices=si, values=sv)},
-                payload=build_payload(
-                    c,
-                    primary_category=meta[pid].get("primary_category"),
-                    parser=args.parser,
-                    page_sources=parsed.page_sources,
-                ),
-            )
-            for c, d, (si, sv) in zip(chunks, dense, sparse)
-        ]
-        for i in range(0, len(points), args.batch):
-            client.upsert(collection_name=name, points=points[i : i + args.batch], wait=True)
-        # remove points left over from an earlier chunking of this paper
-        client.delete(
-            collection_name=name,
-            points_selector=qm.FilterSelector(
-                filter=qm.Filter(
-                    must=[qm.FieldCondition(key="paper_id", match=qm.MatchValue(value=pid))],
-                    must_not=[qm.FieldCondition(key="chunk_id", match=qm.MatchAny(any=[c.chunk_id for c in chunks]))],
-                )
-            ),
-            wait=True,
+        stats = index_one(
+            client, name, chunks, parsed,
+            cache_file=cache_path(args.strategy, pid),
+            primary_category=meta[pid].get("primary_category"),
+            parser=args.parser,
+            batch=args.batch,
         )
-        t_upsert += time.perf_counter() - t0
+        t_dense += stats.seconds["dense"]
+        t_sparse += stats.seconds["bm25"]
+        t_upsert += stats.seconds["upsert"]
+        embedded += stats.embedded
+        reused += stats.reused
         total += len(chunks)
-        print(f"[{n:>3}/{len(files)}] {pid}  {len(chunks):>4} chunks  ({len(missing)} embedded)")
+        print(f"[{n:>3}/{len(files)}] {pid}  {len(chunks):>4} chunks  ({stats.embedded} embedded)")
 
     if not args.no_alias:
         point_alias_to(client, name)
+        bump_index_version()  # cached answers were made from the old index (no-op if Redis is down)
     elapsed = time.perf_counter() - start
     info = client.get_collection(name)
     print(
